@@ -273,6 +273,10 @@ export const KEYS: readonly string[] = [
   "Rate limited: {0}. New reads for these providers stopped; queued conversations remain eligible next run. Reduce conversation concurrency or increase the request delay before retrying.",
   "Error:",
   "No background exports completed yet.",
+  "ChatGPT activity window (days, including today)",
+  "Export recent ChatGPT chats now",
+  "ChatGPT export requested. Check the run status below.",
+  "Could not start the recent ChatGPT export.",
   "Trigger Run Now",
   "Clear Logs & History",
   "Stopped by user. Completed files were kept; queued conversations will be eligible next run.",
@@ -539,8 +543,8 @@ export const KEYS: readonly string[] = [
   "The total run limit and shared request delay also apply. A higher limit does not guarantee more downloads or continued access.",
   "Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.",
   "Stopped after {0} failed attempts in a row.",
-  "The first list page may not cover the full activity window.",
-  "{0} not attempted on this page, {1} with no known saved version, {2} already up to date.",
+  "The scan may not cover the full activity window.",
+  "{0} not attempted, {1} with no known saved version, {2} already up to date.",
   "Provider requested a wait until {0}."
 ]
 
@@ -660,6 +664,10 @@ export const VALUES: readonly string[] = [
   "",
   "",
   "Exporting: ",
+  "",
+  "",
+  "",
+  "",
   "",
   "",
   "",

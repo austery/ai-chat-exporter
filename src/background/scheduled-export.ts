@@ -27,6 +27,7 @@ import {
   throwIfExportCancelled
 } from '../core/scheduled-export'
 import {
+  RECENT_CHATGPT_MANUAL_MAX_DAYS,
   RECENT_CHATGPT_SCHEDULE_KEY,
   type RecentChatGptScheduleState
 } from '../core/recent-chatgpt'
@@ -53,11 +54,32 @@ export function isScheduledRunActive(): boolean {
 /**
  * Handle manual scheduled export run request
  */
-export async function handleScheduledExportRun(): Promise<{ data?: boolean; error?: string }> {
+export async function handleScheduledExportRun(
+  recentDays?: number
+): Promise<{ data?: boolean; error?: string }> {
   try {
+    if (recentDays !== undefined) {
+      if (
+        !Number.isInteger(recentDays) ||
+        recentDays < 1 ||
+        recentDays > RECENT_CHATGPT_MANUAL_MAX_DAYS
+      ) {
+        return { error: 'Invalid ChatGPT activity window.' }
+      }
+      const config = await getScheduledExportSettings()
+      if (!config.platforms.chatgpt.recentChangedOnly) {
+        return { error: 'Enable Stage recently changed chats first.' }
+      }
+      const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
+      const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
+      if ((state?.retryAfterUntil ?? 0) > Date.now()) {
+        return { error: 'ChatGPT requested a wait. See the retry time in the status panel.' }
+      }
+    }
     // A user-triggered run must not be held back by the next scheduled due
     // time (or by the global schedule toggle).
-    if (!startScheduledExport(true)) return { error: 'Scheduled export already running' }
+    if (!startScheduledExport(true, recentDays))
+      return { error: 'Scheduled export already running' }
     return { data: true }
   } catch (err) {
     return { error: (err as Error).message }
@@ -120,7 +142,8 @@ export async function handleScheduledExportStop(): Promise<{ data?: boolean; err
 async function checkAndRunScheduledExports(
   force = false,
   signal?: AbortSignal,
-  runId?: string
+  runId?: string,
+  recentDays?: number
 ): Promise<void> {
   throwIfExportCancelled(signal)
   const config = await getScheduledExportSettings()
@@ -145,6 +168,12 @@ async function checkAndRunScheduledExports(
   const now = Date.now()
   const duePlatforms: ExportablePlatform[] = []
   for (const platform of ALL_PLATFORMS) {
+    if (recentDays !== undefined) {
+      if (platform === 'chatgpt' && config.platforms.chatgpt.recentChangedOnly) {
+        duePlatforms.push(platform)
+      }
+      continue
+    }
     const platformConfig = config.platforms[platform]
     if (!platformConfig?.enabled) continue
 
@@ -200,7 +229,7 @@ async function checkAndRunScheduledExports(
       reporter.markProviderActive(platform)
       try {
         if (platform === 'chatgpt' && config.platforms.chatgpt.recentChangedOnly) {
-          await runRecentChatGptExport(now, config, budget, reporter, signal, runId)
+          await runRecentChatGptExport(now, config, budget, reporter, signal, runId, recentDays)
           return
         }
         const runResult = await runScheduledExportForPlatform(
@@ -249,7 +278,7 @@ async function checkAndRunScheduledExports(
   }
 }
 
-export function startScheduledExport(force: boolean): boolean {
+export function startScheduledExport(force: boolean, recentDays?: number): boolean {
   if (scheduledRunPromise) return false
   const controller = new AbortController()
   const runId = createScheduledRunId()
@@ -261,7 +290,7 @@ export function startScheduledExport(force: boolean): boolean {
     if (readPersistedStopRequest(stored[SCHEDULED_STOP_REQUEST_KEY])?.runId === runId) {
       controller.abort()
     }
-    await checkAndRunScheduledExports(force, controller.signal, runId)
+    await checkAndRunScheduledExports(force, controller.signal, runId, recentDays)
   })()
     .catch(async () => {
       // Keep the service worker promise handled while retaining a diagnostic

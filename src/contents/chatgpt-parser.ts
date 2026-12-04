@@ -411,18 +411,21 @@ export class ChatGPTParser implements ProviderParser {
     return conversations
   }
 
-  /** Fetch one metadata page for the bounded schedule; never paginate or use the sidebar. */
-  async fetchRecentChatGptPage(): Promise<RecentChatGptPage> {
+  /** Fetch one metadata page without falling back to the sidebar. */
+  async fetchRecentChatGptPage(offset = 0): Promise<RecentChatGptPage> {
     const token = await this.getAccessToken(true)
-    const response = await this.fetchConversationPage(0, RECENT_CHATGPT_PAGE_SIZE, token, true)
+    const response = await this.fetchConversationPage(offset, RECENT_CHATGPT_PAGE_SIZE, token, true)
     this.checkRecentResponse(response)
     const data = await response.json()
     const items = data.items ?? data.conversations
     if (!Array.isArray(items)) throw new Error('ChatGPT returned an invalid metadata page')
     const hasMore =
       data.has_more === true ||
-      (typeof data.total === 'number' && data.total > items.length) ||
-      items.length >= RECENT_CHATGPT_PAGE_SIZE
+      items.length > RECENT_CHATGPT_PAGE_SIZE ||
+      (typeof data.total === 'number' && data.total > offset + items.length) ||
+      (data.has_more !== false &&
+        data.total !== offset + items.length &&
+        items.length === RECENT_CHATGPT_PAGE_SIZE)
     return {
       items: items.slice(0, RECENT_CHATGPT_PAGE_SIZE).map(item => {
         const entry = this.toConversationListItem(item)

@@ -108,6 +108,7 @@ export interface BackgroundMessageSpec {
   >
   CANCEL_BACKGROUND_CONVERSATION_FETCH: Spec<{ requestId?: string }, boolean>
   SCHEDULED_EXPORT_RUN: Spec<NoData, true>
+  RECENT_CHATGPT_EXPORT_RUN: Spec<{ days: number }, true>
   SCHEDULED_EXPORT_CLEAR_HISTORY: Spec<NoData, true>
   SCHEDULED_EXPORT_STOP: Spec<NoData, boolean>
   GET_EXPORTED_CONVERSATION_IDS: Spec<ExportablePlatform, string[]>
@@ -156,6 +157,7 @@ const REQUEST_TYPE_TABLE: Record<BackgroundRequestType, true> = {
   FETCH_CONVERSATION_DETAIL_IN_BACKGROUND_TAB: true,
   CANCEL_BACKGROUND_CONVERSATION_FETCH: true,
   SCHEDULED_EXPORT_RUN: true,
+  RECENT_CHATGPT_EXPORT_RUN: true,
   SCHEDULED_EXPORT_CLEAR_HISTORY: true,
   SCHEDULED_EXPORT_STOP: true,
   GET_EXPORTED_CONVERSATION_IDS: true

@@ -226,7 +226,7 @@ export function PlatformScheduleLedger({
                   {recentStatus && recentStatus.partialCoverage !== undefined && (
                     <div className="platform-hint" role="status">
                       {recentStatus.partialCoverage && (
-                        <p>{T('The first list page may not cover the full activity window.')}</p>
+                        <p>{T('The scan may not cover the full activity window.')}</p>
                       )}
                       {recentStatus.stoppedAfterConsecutiveFailures && (
                         <p>
@@ -239,7 +239,7 @@ export function PlatformScheduleLedger({
                       )}
                       <p>
                         {t(
-                          '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.',
+                          '{0} not attempted, {1} with no known saved version, {2} already up to date.',
                           locale,
                           recentStatus.pending,
                           recentStatus.unknownVersions,

@@ -415,7 +415,7 @@ describe('Options page layout isolation', () => {
         }
       )
       await screen.findByText('Stopped after 3 failed attempts in a row.')
-      expect(screen.getByText(/97 not attempted on this page/)).toBeTruthy()
+      expect(screen.getByText(/97 not attempted/)).toBeTruthy()
     })
 
     it('turns recent mode off and pauses ChatGPT in one settings patch', async () => {

@@ -88,15 +88,15 @@ const VALID: { [T in BackgroundRequestType]: BackgroundRequestOf<T> } = {
     data: { requestId: 'r' }
   },
   SCHEDULED_EXPORT_RUN: { type: 'SCHEDULED_EXPORT_RUN' },
+  RECENT_CHATGPT_EXPORT_RUN: { type: 'RECENT_CHATGPT_EXPORT_RUN', data: { days: 3 } },
   SCHEDULED_EXPORT_CLEAR_HISTORY: { type: 'SCHEDULED_EXPORT_CLEAR_HISTORY' },
   SCHEDULED_EXPORT_STOP: { type: 'SCHEDULED_EXPORT_STOP' },
   GET_EXPORTED_CONVERSATION_IDS: { type: 'GET_EXPORTED_CONVERSATION_IDS', data: 'chatgpt' }
 }
 
 describe('isBackgroundRequest', () => {
-  it('lists exactly the 24 message types the worker handles', () => {
+  it('lists exactly the message types the worker handles', () => {
     expect([...BACKGROUND_REQUEST_TYPES].sort()).toEqual(Object.keys(VALID).sort())
-    expect(BACKGROUND_REQUEST_TYPES).toHaveLength(24)
   })
 
   it.each(Object.entries(VALID))('accepts a valid %s request', (_type, request) => {

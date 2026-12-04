@@ -6,6 +6,8 @@ export const RECENT_CHATGPT_MAX_PER_RUN = 100
 export const DEFAULT_RECENT_CHATGPT_MAX_PER_RUN = 3
 export const RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT = 3
 export const RECENT_CHATGPT_PAGE_SIZE = 100
+export const RECENT_CHATGPT_MANUAL_MAX_DAYS = 7
+export const RECENT_CHATGPT_MANUAL_MAX_PAGES = 5
 
 export function clampRecentChatGptMaxPerRun(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
@@ -52,18 +54,18 @@ const torontoOffset = new Intl.DateTimeFormat('en', {
 })
 
 /** Resolve calendar midnight, including on days when Toronto changes offset. */
-export function recentChatGptWindowStart(runStartedAt: number): number {
+export function recentChatGptWindowStart(runStartedAt: number, days = 2): number {
   const parts = torontoDate.formatToParts(runStartedAt)
   const datePart = (type: 'year' | 'month' | 'day') =>
     Number(parts.find(part => part.type === type)?.value)
-  const yesterdayUtc = new Date(
-    Date.UTC(datePart('year'), datePart('month') - 1, datePart('day') - 1)
+  const windowDateUtc = new Date(
+    Date.UTC(datePart('year'), datePart('month') - 1, datePart('day') - (days - 1))
   )
   // Toronto's offset at UTC midnight still applies at local midnight. Its clock changes later.
   const offset = torontoOffset
-    .formatToParts(yesterdayUtc)
+    .formatToParts(windowDateUtc)
     .find(part => part.type === 'timeZoneName')
-  return Date.parse(`${yesterdayUtc.toISOString().slice(0, 10)}T00:00:00${offset!.value.slice(3)}`)
+  return Date.parse(`${windowDateUtc.toISOString().slice(0, 10)}T00:00:00${offset!.value.slice(3)}`)
 }
 
 export function isRecentChatGptId(value: unknown): value is string {
@@ -80,9 +82,10 @@ export function selectRecentChatGptCandidates(
   items: ConversationListItem[],
   hasMore: boolean,
   runStartedAt: number,
-  completedVersion: (id: string) => unknown
+  completedVersion: (id: string) => unknown,
+  days = 2
 ) {
-  const cutoff = recentChatGptWindowStart(runStartedAt)
+  const cutoff = recentChatGptWindowStart(runStartedAt, days)
   const dated = items.filter(item => isRecentChatGptId(item.id)).filter(hasActivityTime)
   const ordered = dated.every(
     (item, index) => index === 0 || dated[index - 1].updatedAt >= item.updatedAt

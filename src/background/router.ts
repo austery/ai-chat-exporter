@@ -74,6 +74,7 @@ export const HANDLERS: BackgroundHandlerTable = {
   CANCEL_BACKGROUND_CONVERSATION_FETCH: ({ data }) =>
     handleCancelForegroundConversationDetailRequest(data?.requestId),
   SCHEDULED_EXPORT_RUN: () => handleScheduledExportRun(),
+  RECENT_CHATGPT_EXPORT_RUN: ({ data }) => handleScheduledExportRun(data?.days ?? 0),
   SCHEDULED_EXPORT_CLEAR_HISTORY: () => handleClearExportHistory(),
   SCHEDULED_EXPORT_STOP: () => handleScheduledExportStop(),
   GET_EXPORTED_CONVERSATION_IDS: ({ data }) => handleGetExportedConversationIds(data)

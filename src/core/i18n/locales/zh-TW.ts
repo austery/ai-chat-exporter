@@ -53,10 +53,9 @@ export const exportOptions = {
   'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
     '每次排程檢查讀取一頁，找出多倫多當地今天和昨天有活動的對話。對話可能在下次檢查前超出時間範圍。每週檢查可能漏掉幾天的對話。關閉此模式會暫停 ChatGPT 排程匯出。',
   'Stopped after {0} failed attempts in a row.': '連續 {0} 個對話無法儲存，本次檢查已停止。',
-  'The first list page may not cover the full activity window.':
-    '第一頁清單可能未涵蓋整個活動時間範圍。',
-  '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.':
-    '本頁有 {0} 個對話未嘗試匯出、{1} 個沒有已知的儲存版本、{2} 個已是最新。',
+  'The scan may not cover the full activity window.': '本次掃描可能未涵蓋整個活動時間範圍。',
+  '{0} not attempted, {1} with no known saved version, {2} already up to date.':
+    '有 {0} 個對話未嘗試匯出、{1} 個沒有已知的儲存版本、{2} 個已是最新。',
   'Provider requested a wait until {0}.': '服務提供者要求等候至 {0}。'
 } satisfies Partial<Record<MessageKey, string>>
 
@@ -336,6 +335,11 @@ export const options = {
     '已觸發限流：{0}。這些平台不會再啟動新的讀取；排隊中的對話會保留到下次執行。重試前請降低對話並行數或增加請求延遲。',
   'Error:': '錯誤：',
   'No background exports completed yet.': '尚未完成背景匯出。',
+  'ChatGPT activity window (days, including today)': 'ChatGPT 活動範圍（天數，含今天）',
+  'Export recent ChatGPT chats now': '立即匯出最近更新的 ChatGPT 對話',
+  'ChatGPT export requested. Check the run status below.':
+    '已提交 ChatGPT 匯出請求，請查看下方執行狀態。',
+  'Could not start the recent ChatGPT export.': '無法啟動最近更新的 ChatGPT 對話匯出。',
   'Trigger Run Now': '立即觸發執行',
   'Clear Logs & History': '清除日誌與歷史',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':

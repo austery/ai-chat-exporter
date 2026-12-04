@@ -331,6 +331,12 @@ export const options = {
     'Rate limited: {0}. New reads for these providers stopped; queued conversations remain eligible next run. Reduce conversation concurrency or increase the request delay before retrying.',
   'Error:': 'Error:',
   'No background exports completed yet.': 'No background exports completed yet.',
+  'ChatGPT activity window (days, including today)':
+    'ChatGPT activity window (days, including today)',
+  'Export recent ChatGPT chats now': 'Export recent ChatGPT chats now',
+  'ChatGPT export requested. Check the run status below.':
+    'ChatGPT export requested. Check the run status below.',
+  'Could not start the recent ChatGPT export.': 'Could not start the recent ChatGPT export.',
   'Trigger Run Now': 'Trigger Run Now',
   'Clear Logs & History': 'Clear Logs & History',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':
@@ -727,10 +733,10 @@ export const en = {
   'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
     'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.',
   'Stopped after {0} failed attempts in a row.': 'Stopped after {0} failed attempts in a row.',
-  'The first list page may not cover the full activity window.':
-    'The first list page may not cover the full activity window.',
-  '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.':
-    '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.',
+  'The scan may not cover the full activity window.':
+    'The scan may not cover the full activity window.',
+  '{0} not attempted, {1} with no known saved version, {2} already up to date.':
+    '{0} not attempted, {1} with no known saved version, {2} already up to date.',
   'Provider requested a wait until {0}.': 'Provider requested a wait until {0}.'
 }
 

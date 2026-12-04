@@ -19,6 +19,8 @@ import { mergeRenderedImageAttachments, preferMoreCompleteConversation } from '.
 import { isProviderRateLimitError } from '../core/provider-rate-limit'
 import {
   isRecentChatGptId,
+  RECENT_CHATGPT_MANUAL_MAX_PAGES,
+  RECENT_CHATGPT_PAGE_SIZE,
   RecentChatGptRestrictionError,
   type RecentChatGptPage
 } from '../core/recent-chatgpt'
@@ -43,7 +45,7 @@ export type ParserRequest =
   | ParseRequest
   | DetailRequest
   | ListRequest
-  | { type: 'FETCH_RECENT_CHATGPT_PAGE' }
+  | { type: 'FETCH_RECENT_CHATGPT_PAGE'; data?: { offset: number } }
   | { type: 'FETCH_RECENT_CHATGPT_DETAIL'; data: { id: string } }
   | CaptureSnapshotRequest
   | { type: 'DETECT_PLATFORM' }
@@ -87,6 +89,16 @@ function isParserRequest(message: { type: unknown; data?: unknown }): message is
       typeof detail.id === 'string' &&
       Boolean(detail.id.trim()) &&
       (detail.title === undefined || typeof detail.title === 'string')
+    )
+  }
+  if (message.type === 'FETCH_RECENT_CHATGPT_PAGE' && data !== undefined) {
+    if (!data || typeof data !== 'object') return false
+    const offset = (data as { offset?: unknown }).offset
+    return (
+      typeof offset === 'number' &&
+      offset >= 0 &&
+      offset % RECENT_CHATGPT_PAGE_SIZE === 0 &&
+      offset < RECENT_CHATGPT_MANUAL_MAX_PAGES * RECENT_CHATGPT_PAGE_SIZE
     )
   }
   if (message.type === 'FETCH_RECENT_CHATGPT_DETAIL') {
@@ -218,7 +230,7 @@ export function registerParserMessageHandler(config: ParserRuntimeConfig): void 
     ) {
       const request =
         message.type === 'FETCH_RECENT_CHATGPT_PAGE'
-          ? parser.fetchRecentChatGptPage?.()
+          ? parser.fetchRecentChatGptPage?.(message.data?.offset)
           : parser.fetchRecentChatGptDetail?.(message.data.id)
       if (!request) {
         sendResponse({ error: 'Recent export requests are unavailable for this provider.' })

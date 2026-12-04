@@ -160,7 +160,14 @@ beforeEach(() => {
       }
       if (url.pathname === '/backend-api/conversations') {
         listReads.push(url.search)
-        return listError || Response.json({ items, total: expectedTotal })
+        const offset = Number(url.searchParams.get('offset'))
+        return (
+          listError ||
+          Response.json({
+            items: offset ? items.slice(offset, offset + 100) : items,
+            total: expectedTotal
+          })
+        )
       }
       if (url.pathname.startsWith('/backend-api/conversation/')) {
         const chatId = url.pathname.split('/').at(-1)!
@@ -479,6 +486,47 @@ it('uses the completed version across due slots and stages the same ID again whe
   expect(detailReads).toEqual([id(1), id(1)])
   expect(storage[recentChatGptVersionKey(id(1))]).toBe(changedAt)
   expect(downloadCalls[1].filename).not.toBe(downloadCalls[0].filename)
+})
+
+it('stages a three-day manual export across pages with the automatic schedule off', async () => {
+  const thirdDay = yesterday - 12 * hour
+  const outsideWindow = yesterday - 25 * hour
+  items = [
+    ...Array.from({ length: 100 }, (_, index) => mockListItem(index + 1, startedAt - index - 1)),
+    mockListItem(101, thirdDay),
+    mockListItem(102, outsideWindow)
+  ]
+  expectedTotal = items.length
+  schedule.enabled = false
+  schedule.platforms.chatgpt.enabled = false
+  schedule.platforms.gemini.enabled = true
+  for (const [index, item] of items.slice(0, 100).entries()) {
+    storage[recentChatGptVersionKey(id(index + 1))] = Date.parse(item.update_time!)
+  }
+  await startWorker()
+
+  const response = await new Promise(resolve =>
+    messageListener(
+      { type: 'RECENT_CHATGPT_EXPORT_RUN', data: { days: 3 } },
+      { id: 'recent-test' },
+      resolve
+    )
+  )
+  expect(response).toEqual({ data: true })
+  await vi.advanceTimersByTimeAsync(15_000)
+
+  expect(listReads).toEqual([
+    '?offset=0&limit=100&order=updated',
+    '?offset=100&limit=100&order=updated'
+  ])
+  expect(openedTabs).toHaveLength(1)
+  expect(detailReads).toEqual([id(101)])
+  expect(downloadCalls).toHaveLength(1)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    partialCoverage: false,
+    upToDate: 100,
+    pending: 0
+  })
 })
 
 it('consumes an empty slot and never reads ChatGPT from the manual scheduled button', async () => {
