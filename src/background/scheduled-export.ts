@@ -3,7 +3,7 @@
  * queue, and the run/stop message handlers. Per-provider work lives in
  * scheduled-platform-run.ts.
  */
-import type { ExportablePlatform, ScheduledExportStatus } from '../core/types'
+import type { ExportablePlatform, ScheduledExportStatus, SettingsStorage } from '../core/types'
 import {
   SCHEDULED_ACTIVE_RUN_KEY,
   SCHEDULED_STOP_REQUEST_KEY,
@@ -21,6 +21,7 @@ import { reconcilePendingDownloads } from '../platform/pending-downloads'
 import {
   ALL_PLATFORMS,
   ScheduledRunBudget,
+  mergeScheduledExportSettings,
   isDueForSchedule,
   isExportCancelledError,
   runWithConcurrency,
@@ -28,6 +29,7 @@ import {
 } from '../core/scheduled-export'
 import {
   RECENT_CHATGPT_SCHEDULE_KEY,
+  type CatchUpRequest,
   type RecentChatGptScheduleState
 } from '../core/recent-chatgpt'
 import { runRecentChatGptExport } from './recent-chatgpt-run'
@@ -120,11 +122,17 @@ export async function handleScheduledExportStop(): Promise<{ data?: boolean; err
 async function checkAndRunScheduledExports(
   force = false,
   signal?: AbortSignal,
-  runId?: string
+  runId?: string,
+  catchUp?: CatchUpRequest
 ): Promise<void> {
   throwIfExportCancelled(signal)
-  const config = await getScheduledExportSettings()
-  if (!config.enabled && !force) return
+  // A manual history run cannot fall back to a larger budget after a storage error.
+  const config = catchUp
+    ? mergeScheduledExportSettings(
+        (await chrome.storage.local.get<SettingsStorage>('settings')).settings?.scheduledExport
+      )
+    : await getScheduledExportSettings()
+  if (!config.enabled && !force && !catchUp) return
   throwIfExportCancelled(signal)
 
   // Prevent concurrent runs
@@ -144,30 +152,32 @@ async function checkAndRunScheduledExports(
 
   const now = Date.now()
   const duePlatforms: ExportablePlatform[] = []
-  for (const platform of ALL_PLATFORMS) {
-    const platformConfig = config.platforms[platform]
-    if (!platformConfig?.enabled) continue
+  if (catchUp) duePlatforms.push('chatgpt')
+  else
+    for (const platform of ALL_PLATFORMS) {
+      const platformConfig = config.platforms[platform]
+      if (!platformConfig?.enabled) continue
 
-    if (platform === 'chatgpt') {
-      const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
-      const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
-      if (now < (state?.retryAfterUntil ?? 0)) continue
-      if (platformConfig.recentChangedOnly) {
-        if (!force && isDueForSchedule(platformConfig, state?.lastAttemptAt ?? 0, now)) {
-          duePlatforms.push(platform)
+      if (platform === 'chatgpt') {
+        const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
+        const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
+        if (now < (state?.retryAfterUntil ?? 0)) continue
+        if (platformConfig.recentChangedOnly) {
+          if (!force && isDueForSchedule(platformConfig, state?.lastAttemptAt ?? 0, now)) {
+            duePlatforms.push(platform)
+          }
+          continue
         }
-        continue
+      }
+
+      const lastRunKey = `scheduledExport-lastRun-${platform}`
+      const result = await chrome.storage.local.get(lastRunKey)
+      const lastRun = (result[lastRunKey] as number) || 0
+
+      if (force || isDueForSchedule(platformConfig, lastRun, now)) {
+        duePlatforms.push(platform)
       }
     }
-
-    const lastRunKey = `scheduledExport-lastRun-${platform}`
-    const result = await chrome.storage.local.get(lastRunKey)
-    const lastRun = (result[lastRunKey] as number) || 0
-
-    if (force || isDueForSchedule(platformConfig, lastRun, now)) {
-      duePlatforms.push(platform)
-    }
-  }
 
   if (duePlatforms.length === 0) return
   throwIfExportCancelled(signal)
@@ -199,8 +209,8 @@ async function checkAndRunScheduledExports(
 
       reporter.markProviderActive(platform)
       try {
-        if (platform === 'chatgpt' && config.platforms.chatgpt.recentChangedOnly) {
-          await runRecentChatGptExport(now, config, budget, reporter, signal, runId)
+        if (platform === 'chatgpt' && (catchUp || config.platforms.chatgpt.recentChangedOnly)) {
+          await runRecentChatGptExport(now, config, budget, reporter, signal, runId, catchUp)
           return
         }
         const runResult = await runScheduledExportForPlatform(
@@ -249,7 +259,7 @@ async function checkAndRunScheduledExports(
   }
 }
 
-export function startScheduledExport(force: boolean): boolean {
+export function startScheduledExport(force: boolean, catchUp?: CatchUpRequest): boolean {
   if (scheduledRunPromise) return false
   const controller = new AbortController()
   const runId = createScheduledRunId()
@@ -261,7 +271,7 @@ export function startScheduledExport(force: boolean): boolean {
     if (readPersistedStopRequest(stored[SCHEDULED_STOP_REQUEST_KEY])?.runId === runId) {
       controller.abort()
     }
-    await checkAndRunScheduledExports(force, controller.signal, runId)
+    await checkAndRunScheduledExports(force, controller.signal, runId, catchUp)
   })()
     .catch(async () => {
       // Keep the service worker promise handled while retaining a diagnostic

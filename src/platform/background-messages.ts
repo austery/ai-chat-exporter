@@ -107,6 +107,7 @@ export interface BackgroundMessageSpec {
     Conversation
   >
   CANCEL_BACKGROUND_CONVERSATION_FETCH: Spec<{ requestId?: string }, boolean>
+  CHATGPT_CATCH_UP: Spec<import('../core/recent-chatgpt').CatchUpRequest, true>
   SCHEDULED_EXPORT_RUN: Spec<NoData, true>
   SCHEDULED_EXPORT_CLEAR_HISTORY: Spec<NoData, true>
   SCHEDULED_EXPORT_STOP: Spec<NoData, boolean>
@@ -155,6 +156,7 @@ const REQUEST_TYPE_TABLE: Record<BackgroundRequestType, true> = {
   EXPORT_REQUEST: true,
   FETCH_CONVERSATION_DETAIL_IN_BACKGROUND_TAB: true,
   CANCEL_BACKGROUND_CONVERSATION_FETCH: true,
+  CHATGPT_CATCH_UP: true,
   SCHEDULED_EXPORT_RUN: true,
   SCHEDULED_EXPORT_CLEAR_HISTORY: true,
   SCHEDULED_EXPORT_STOP: true,

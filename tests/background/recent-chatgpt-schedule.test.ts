@@ -214,6 +214,7 @@ async function startWorker() {
   const local = createStorageArea(storage, { clone: true })
   const runtime = {
     id: 'recent-test',
+    getURL: (path: string) => 'chrome-extension://recent-test/' + path,
     onInstalled: event,
     onMessage: {
       addListener(next: RuntimeMessageListener) {
@@ -900,4 +901,150 @@ it.each([
   expect(detailReads).toEqual([id(1), id(2), id(1)])
   expect(storage[recentChatGptVersionKey(id(2))]).toBe(startedAt - 200)
   expect(storage[recentChatGptVersionKey(id(1))]).toBeUndefined()
+})
+
+async function catchUp(action: 'preview' | 'apply', previewId?: string, elapsed = 5000) {
+  const result = await new Promise(resolve =>
+    messageListener(
+      { type: 'CHATGPT_CATCH_UP', data: { action, previewId } },
+      { id: 'recent-test', url: 'chrome-extension://recent-test/options.html' },
+      resolve
+    )
+  )
+  expect(result).toEqual({ data: true })
+  await vi.advanceTimersByTimeAsync(elapsed)
+  return storage.scheduledExportStatus?.recentChatGpt
+}
+
+it('previews one historical page, resumes after restart and advances only after downloads', async () => {
+  schedule.enabled = false
+  schedule.platforms.chatgpt.recentMaxPerRun = 1
+  Object.assign(storage.settings!, {
+    includeMessageMap: true,
+    includeMetadata: true,
+    showMessageTimestamps: true
+  })
+  items = [mockListItem(1, yesterday - 1000), mockListItem(2, yesterday - 2000), mockListItem(3)]
+  expectedTotal = 4
+  await startWorker()
+  const first = await catchUp('preview')
+  expect(first).toMatchObject({
+    discovered: 3,
+    pending: 2,
+    missingActivity: 1,
+    oldestPendingAt: yesterday - 2000
+  })
+  expect(first?.previewId).toBeTruthy()
+  expect(detailReads).toEqual([])
+  expect(downloadCalls).toHaveLength(0)
+  await startWorker()
+  const partial = await catchUp('apply', first!.previewId)
+  expect(detailReads).toEqual([id(1)])
+  expect(partial).toMatchObject({ pending: 1, downloaded: 1, offset: 0 })
+  const markdown = Buffer.from(downloadCalls[0].url.split(',')[1], 'base64').toString()
+  const map = JSON.parse(atob(markdown.match(/message_map_v1:\*\* (.+)/)![1]))
+  expect(map.branchTip).toBe('answer')
+  expect(map.messages[0]).toMatchObject({ idOrigin: 'provider', providerId: 'question' })
+  await startWorker()
+  const next = await catchUp('apply', partial!.previewId)
+  expect(detailReads).toEqual([id(1), id(2)])
+  expect(next).toMatchObject({ pending: 0, downloaded: 1, offset: 3 })
+  items = [mockListItem(4, yesterday - 3000)]
+  const last = await catchUp('preview')
+  expect(listReads).toEqual([
+    '?offset=0&limit=100&order=updated',
+    '?offset=3&limit=100&order=updated'
+  ])
+  expect(last?.hasMore).toBe(false)
+  await catchUp('apply', last!.previewId)
+  expect(detailReads).toEqual([id(1), id(2), id(4)])
+  expect(storage[RECENT_CHATGPT_SCHEDULE_KEY]).toBeUndefined()
+  expect(schedule.enabled).toBe(false)
+  expect(JSON.stringify(storage)).not.toMatch(
+    /Synthetic (chat|title|question|answer)|synthetic-token/
+  )
+})
+
+it('retains a failed download and blocks stale preview tokens and provider waits', async () => {
+  schedule.enabled = false
+  items = [mockListItem(1, yesterday - 1)]
+  await startWorker()
+  const plan = await catchUp('preview')
+  await catchUp('apply', 'wrong')
+  expect(detailReads).toEqual([])
+  completeImmediately = false
+  await catchUp('apply', plan!.previewId, 0)
+  downloadChanged(1, 'interrupted')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(storage[recentChatGptVersionKey(id(1))]).toBeUndefined()
+  await startWorker()
+  detailError = {
+    id: id(1),
+    response: new Response(null, { status: 429, headers: { 'Retry-After': '7200' } })
+  }
+  await catchUp('apply', plan!.previewId)
+  expect(detailReads).toEqual([id(1), id(1)])
+  await startWorker()
+  await catchUp('preview')
+  expect(listReads).toHaveLength(1)
+  expect(storage[recentChatGptVersionKey(id(1))]).toBeUndefined()
+  vi.advanceTimersByTime(7200000)
+  detailError = undefined
+  completeImmediately = true
+  await catchUp('apply', plan!.previewId)
+  expect(storage[recentChatGptVersionKey(id(1))]).toBe(yesterday - 1)
+})
+
+it('keeps a lost-window warning and oldest pending time after a long pause', async () => {
+  items = [mockListItem(1, startedAt - 1), mockListItem(2, yesterday)]
+  schedule.platforms.chatgpt.recentMaxPerRun = 1
+  await startWorker()
+  await wake(2000)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    discovered: 2,
+    downloaded: 1,
+    oldestPendingAt: yesterday
+  })
+  items = []
+  vi.setSystemTime(startedAt + 4 * 24 * hour)
+  await startWorker()
+  await wake(2000)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    windowGap: true,
+    oldestPendingAt: yesterday
+  })
+  expect(detailReads).toEqual([id(1)])
+})
+
+it('can advance a nonterminal page with no eligible versions', async () => {
+  schedule.enabled = false
+  items = [mockListItem(1, startedAt - 1), mockListItem(2)]
+  storage[recentChatGptVersionKey(id(1))] = startedAt
+  expectedTotal = 3
+  await startWorker()
+  const plan = await catchUp('preview')
+  expect(plan).toMatchObject({ pending: 0, skipped: 2, missingActivity: 1 })
+  const done = await catchUp('apply', plan!.previewId)
+  expect(done).toMatchObject({ offset: 2, pending: 0, skipped: 2, missingActivity: 1 })
+  expect(detailReads).toEqual([])
+  expect(downloadCalls).toEqual([])
+})
+
+it('keeps the catch-up checkpoint on a restricted list and honors the shared budget', async () => {
+  schedule.enabled = false
+  schedule.maxTotalPerRun = 1
+  items = [mockListItem(1, yesterday - 1), mockListItem(2, yesterday - 2)]
+  listError = new Response(null, { status: 429, headers: { 'Retry-After': '7200' } })
+  await startWorker()
+  await catchUp('preview')
+  listError = undefined
+  await startWorker()
+  await catchUp('preview')
+  expect(listReads).toHaveLength(1)
+  vi.advanceTimersByTime(7200000)
+  const plan = await catchUp('preview')
+  expect(listReads).toHaveLength(2)
+  const run = await catchUp('apply', plan!.previewId)
+  expect(run).toMatchObject({ pending: 1, downloaded: 1, offset: 0 })
+  expect(detailReads).toEqual([id(1)])
 })

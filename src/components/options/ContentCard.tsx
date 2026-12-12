@@ -29,6 +29,15 @@ export function ContentCard({ settings, T, updateSetting }: ContentCardProps) {
         />
 
         <Toggle
+          label={T('Private message map')}
+          description={T(
+            'Include visible message IDs and times in Markdown metadata. Disabled for share copies.'
+          )}
+          checked={settings.includeMessageMap === true}
+          onChange={val => updateSetting('includeMessageMap', val)}
+        />
+
+        <Toggle
           label={T('Include Code Blocks')}
           description={T('Export code blocks in messages')}
           checked={settings.includeCodeBlocks}

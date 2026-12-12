@@ -412,9 +412,9 @@ export class ChatGPTParser implements ProviderParser {
   }
 
   /** Fetch one metadata page for the bounded schedule; never paginate or use the sidebar. */
-  async fetchRecentChatGptPage(): Promise<RecentChatGptPage> {
+  async fetchRecentChatGptPage(offset = 0): Promise<RecentChatGptPage> {
     const token = await this.getAccessToken(true)
-    const response = await this.fetchConversationPage(0, RECENT_CHATGPT_PAGE_SIZE, token, true)
+    const response = await this.fetchConversationPage(offset, RECENT_CHATGPT_PAGE_SIZE, token, true)
     this.checkRecentResponse(response)
     const data = await response.json()
     const items = data?.items ?? data?.conversations
@@ -422,9 +422,9 @@ export class ChatGPTParser implements ProviderParser {
     const hasMore =
       data.has_more === true ||
       items.length > RECENT_CHATGPT_PAGE_SIZE ||
-      (typeof data.total === 'number' && data.total > items.length) ||
+      (typeof data.total === 'number' && data.total > offset + items.length) ||
       (data.has_more !== false &&
-        data.total !== items.length &&
+        data.total !== offset + items.length &&
         items.length === RECENT_CHATGPT_PAGE_SIZE)
     return {
       items: items.slice(0, RECENT_CHATGPT_PAGE_SIZE).map(item => {
@@ -641,6 +641,7 @@ export class ChatGPTParser implements ProviderParser {
                 )
                 messages.push({
                   id: msg.id || generateId(),
+                  idOrigin: msg.id ? 'provider' : 'generated',
                   role: role as ChatMessage['role'],
                   content: content.trim(),
                   attachments: partAttachments.length ? partAttachments : undefined,
@@ -701,6 +702,7 @@ export class ChatGPTParser implements ProviderParser {
               )
               messages.push({
                 id: msg.id || generateId(),
+                idOrigin: msg.id ? 'provider' : 'generated',
                 role: role as ChatMessage['role'],
                 content: content.trim(),
                 attachments: partAttachments.length ? partAttachments : undefined,
@@ -724,10 +726,10 @@ export class ChatGPTParser implements ProviderParser {
       const updatedAt = recent ? chatGptTimestamp(data.update_time) : undefined
       return syncSourceCompleteness({
         schemaVersion: 2,
+        activeBranchId: typeof data.current_node === 'string' ? data.current_node : undefined,
         ...(recent
           ? {}
           : {
-              activeBranchId: typeof data.current_node === 'string' ? data.current_node : undefined,
               events: extractChatGptEvents(
                 data.mapping
                   ? resolveChatGptActiveBranch(data.mapping, data.current_node).nodes

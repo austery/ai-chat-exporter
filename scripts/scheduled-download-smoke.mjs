@@ -102,19 +102,8 @@ async function checkRecentChatGpt(context, options, worker, destination) {
     }
     await chrome.storage.local.set({ settings: { ...settings, locale: 'en', scheduledExport } })
   })
-  // Move only the schedule clock forward; leave the saved conversation version intact.
-  for (let run = 1; run <= 3; run++) {
-    if (run === 3) version += 1
-    // Reload through the attached route so every due check starts a fresh parser.
-    if (run > 1) await fixturePage.reload()
-    const previousRun = await options.evaluate(async () => {
-      const previous = (await chrome.storage.local.get('scheduledExportStatus'))
-        .scheduledExportStatus
-      await chrome.storage.local.remove('scheduledExport-chatgptRecentSchedule')
-      await chrome.alarms.create('scheduled-export-check', { when: Date.now() + 250 })
-      return previous?.runId || ''
-    })
-    await options.evaluate(async previous => {
+  const waitForRun = previousRun =>
+    options.evaluate(async previous => {
       const deadline = Date.now() + 30_000
       while (Date.now() < deadline) {
         const state = await chrome.storage.local.get([
@@ -131,8 +120,21 @@ async function checkRecentChatGpt(context, options, worker, destination) {
           return
         await new Promise(resolve => setTimeout(resolve, 50))
       }
-      throw new Error('Recent ChatGPT alarm did not complete')
+      throw new Error('ChatGPT check did not complete')
     }, previousRun)
+  // Move only the schedule clock forward; leave the saved conversation version intact.
+  for (let run = 1; run <= 3; run++) {
+    if (run === 3) version += 1
+    // Reload through the attached route so every due check starts a fresh parser.
+    if (run > 1) await fixturePage.reload()
+    const previousRun = await options.evaluate(async () => {
+      const previous = (await chrome.storage.local.get('scheduledExportStatus'))
+        .scheduledExportStatus
+      await chrome.storage.local.remove('scheduledExport-chatgptRecentSchedule')
+      await chrome.alarms.create('scheduled-export-check', { when: Date.now() + 250 })
+      return previous?.runId || ''
+    })
+    await waitForRun(previousRun)
     const { status, rows } = await options.evaluate(async () => ({
       status: (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus,
       rows: (await chrome.downloads.search({ orderBy: ['-startTime'] })).map(
@@ -164,6 +166,59 @@ async function checkRecentChatGpt(context, options, worker, destination) {
   }
   console.log(
     'Recent ChatGPT: three alarm checks, two changed versions saved, no detail read on the unchanged run.'
+  )
+  version++
+  await options.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings')
+    settings.scheduledExport.enabled = false
+    settings.includeMetadata = true
+    settings.includeMessageMap = true
+    await chrome.storage.local.set({ settings })
+  })
+  for (const action of ['preview', 'apply']) {
+    await fixturePage.reload()
+    const previous = await options.evaluate(async action => {
+      const { scheduledExportStatus: status } =
+        await chrome.storage.local.get('scheduledExportStatus')
+      const data =
+        action === 'preview' ? { action } : { action, previewId: status.recentChatGpt.previewId }
+      const result = await chrome.runtime.sendMessage({ type: 'CHATGPT_CATCH_UP', data })
+      if (!result?.data) throw new Error('Cannot start history check')
+      return status.runId
+    }, action)
+    await waitForRun(previous)
+    const { page, enabled, rows } = await options.evaluate(async () => {
+      const { settings, scheduledExportStatus } = await chrome.storage.local.get([
+        'settings',
+        'scheduledExportStatus'
+      ])
+      return {
+        page: scheduledExportStatus.recentChatGpt,
+        enabled: settings.scheduledExport.enabled,
+        rows: await chrome.downloads.search({ orderBy: ['-startTime'] })
+      }
+    })
+    if (
+      enabled ||
+      page.mode !== action ||
+      pages !== 4 ||
+      rows.length !== details ||
+      (action === 'preview'
+        ? details !== 2 || page.pending !== 1 || !page.previewId
+        : details !== 3 || page.downloaded !== 1 || !page.endOfList)
+    )
+      throw new Error('Unexpected history coverage or schedule change')
+    if (action === 'apply') {
+      const filename = path.resolve(rows[0].filename)
+      if (!filename.startsWith(destination + path.sep)) throw new Error('Unexpected download path')
+      const encoded = readFileSync(filename, 'utf8').match(/^- \*\*message_map_v1:\*\* (.+)$/m)?.[1]
+      const map = JSON.parse(atob(encoded))
+      if (map.branchTip !== 'answer' || map.messages[0]?.providerId !== 'answer')
+        throw new Error('Missing provider identity in Markdown')
+    }
+  }
+  console.log(
+    'ChatGPT history: preview read only metadata, manual download kept the visible branch.'
   )
 }
 

@@ -31,6 +31,44 @@ import { partialExportNotice } from './export-scope'
 import { prepareShareCopy } from './share-copy'
 import { redactShareText } from './share-redaction'
 
+// Use ASCII identifiers only. The base64 metadata cannot introduce Markdown headings.
+function messageMap(conversation: Conversation, options: ExportOptions): string {
+  const identifier = (value?: string) =>
+    typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,256}$/.test(value) ? value : null
+  const messages = conversation.messages.map((message, index) => {
+    const assets = message.attachments ?? []
+    const omitted = assets.some(
+      a => !shouldIncludeAttachment(a, options) || (a.type === 'image' && !options.includeImages)
+    )
+    const providerId = message.idOrigin === 'provider' ? identifier(message.id) : null
+    return {
+      ordinal: index + 1,
+      role: message.role,
+      idOrigin:
+        message.idOrigin === 'provider' && !providerId
+          ? 'unknown'
+          : (message.idOrigin ?? 'unknown'),
+      providerId,
+      utc:
+        options.showMessageTimestamps === false ? null : (isoTimestamp(message.timestamp) ?? null),
+      attachments: !assets.length
+        ? 'none-reported'
+        : omitted
+          ? 'omitted'
+          : assets.some(a => !a.url)
+            ? 'unavailable'
+            : 'referenced'
+    }
+  })
+  return btoa(
+    JSON.stringify({
+      coverage: conversation.selection ? 'partial' : 'visible',
+      branchTip: identifier(conversation.activeBranchId),
+      messages
+    })
+  )
+}
+
 /** Platform display name lookup */
 const platformLabels: Record<string, string> = {
   chatgpt: 'ChatGPT',
@@ -59,7 +97,14 @@ export function conversationToMarkdown(conversation: Conversation, options: Expo
   const lines: string[] = []
   const locale = options.locale ?? 'en'
   const exportedAt = options.exportedAt ?? Date.now()
-  const shouldMergeProgress = !conversation.selection && options.mergeProgressUpdates !== false
+  const mapEnabled =
+    options.includeMessageMap === true &&
+    options.includeMetadata &&
+    !options.safeShare &&
+    !conversation.snapshot &&
+    ['chatgpt', 'gemini'].includes(conversation.platform)
+  const shouldMergeProgress =
+    !mapEnabled && !conversation.selection && options.mergeProgressUpdates !== false
   const { messages, collapsedCount } = shouldMergeProgress
     ? collapseProgressUpdates(conversation.messages)
     : { messages: conversation.messages, collapsedCount: 0 }
@@ -72,7 +117,8 @@ export function conversationToMarkdown(conversation: Conversation, options: Expo
         locale,
         exportedAt,
         collapsedCount,
-        options.providerUpdatedAt
+        options.providerUpdatedAt,
+        mapEnabled ? messageMap(conversation, options) : undefined
       )
     )
     lines.push('')
@@ -188,7 +234,8 @@ function generateMetadataHeader(
   locale: Locale,
   exportedAt: number,
   collapsedDraftsCount?: number,
-  providerUpdatedAt?: number
+  providerUpdatedAt?: number,
+  map?: string
 ): string[] {
   const lines: string[] = []
 
@@ -234,6 +281,7 @@ function generateMetadataHeader(
 
   const updatedAt = isoTimestamp(providerUpdatedAt)
   if (updatedAt) lines.push(`- **provider_updated_at:** ${updatedAt}`)
+  if (map) lines.push(`- **message_map_v1:** ${map}`)
   const metadata = transcriptMetadata(conversation, exportedAt)
   for (const [key, value] of Object.entries(metadata)) {
     if (value && (!Array.isArray(value) || value.length))

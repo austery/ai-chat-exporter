@@ -43,7 +43,7 @@ export type ParserRequest =
   | ParseRequest
   | DetailRequest
   | ListRequest
-  | { type: 'FETCH_RECENT_CHATGPT_PAGE' }
+  | { type: 'FETCH_RECENT_CHATGPT_PAGE'; data?: { offset: number } }
   | { type: 'FETCH_RECENT_CHATGPT_DETAIL'; data: { id: string } }
   | CaptureSnapshotRequest
   | { type: 'DETECT_PLATFORM' }
@@ -88,6 +88,10 @@ function isParserRequest(message: { type: unknown; data?: unknown }): message is
       Boolean(detail.id.trim()) &&
       (detail.title === undefined || typeof detail.title === 'string')
     )
+  }
+  if (message.type === 'FETCH_RECENT_CHATGPT_PAGE' && data !== undefined) {
+    const offset = (data as { offset?: unknown })?.offset
+    return typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0
   }
   if (message.type === 'FETCH_RECENT_CHATGPT_DETAIL') {
     return Boolean(
@@ -219,7 +223,7 @@ export function registerParserMessageHandler(config: ParserRuntimeConfig): void 
       if (sender.id !== chrome.runtime.id || sender.tab) return
       const request =
         message.type === 'FETCH_RECENT_CHATGPT_PAGE'
-          ? parser.fetchRecentChatGptPage?.()
+          ? parser.fetchRecentChatGptPage?.(message.data?.offset)
           : parser.fetchRecentChatGptDetail?.(message.data.id)
       if (!request) {
         sendResponse({ error: 'Recent export requests are unavailable for this provider.' })

@@ -28,7 +28,22 @@ export interface RecentChatGptScheduleState {
   deferred?: Record<string, { version: number; attemptedAt: number }>
 }
 
+export type CatchUpRequest = { action: 'preview' } | { action: 'apply'; previewId: string }
+
 export interface RecentChatGptRunStatus {
+  mode?: 'preview' | 'apply'
+  offset?: number
+  previewId?: string
+  hasMore?: boolean
+  endOfList?: boolean
+  windowGap?: boolean
+  oldestPendingAt?: number
+  outstanding?: number
+  discovered?: number
+  skipped?: number
+  missingActivity?: number
+  downloaded?: number
+  failed?: number
   checkedAt: number
   partialCoverage?: boolean
   retryAfterUntil?: number
@@ -65,9 +80,10 @@ export function selectRecentChatGptCandidates(
   items: RecentChatGptListItem[],
   hasMore: boolean,
   runStartedAt: number,
-  completedVersion: (id: string) => unknown
+  completedVersion: (id: string) => unknown,
+  allHistory = false
 ) {
-  const cutoff = recentChatGptWindowStart(runStartedAt)
+  const cutoff = allHistory ? 0 : recentChatGptWindowStart(runStartedAt)
   const dated = items.filter(hasActivityTime)
   const ordered = dated.every(
     (item, index) => index === 0 || dated[index - 1].updatedAt >= item.updatedAt
@@ -81,7 +97,8 @@ export function selectRecentChatGptCandidates(
     if (item.updatedAt < cutoff || item.updatedAt > runStartedAt) {
       continue
     }
-    if ((byId.get(item.id)?.updatedAt ?? 0) < item.updatedAt) byId.set(item.id, item)
+    if ((byId.get(item.id)?.updatedAt ?? 0) < item.updatedAt)
+      byId.set(item.id, { id: item.id, updatedAt: item.updatedAt })
   }
 
   let unknownVersions = 0

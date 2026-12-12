@@ -172,12 +172,12 @@ describe('ChatGPT parser regression: timestamp (*1000)', () => {
     // 2024-06-01 00:00:00 UTC ≈ 1717200000 seconds
     const ts2024 = parseTimestamp(1717200000)
     const d2024 = new Date(ts2024!)
-    expect(d2024.getFullYear()).toBe(2024)
-    expect(d2024.getMonth()).toBe(5) // June
+    expect(d2024.getUTCFullYear()).toBe(2024)
+    expect(d2024.getUTCMonth()).toBe(5) // June
 
     // 2026-07-09 00:00:00 UTC ≈ 1783555200 seconds
     const ts2026 = parseTimestamp(1783555200)
     const d2026 = new Date(ts2026!)
-    expect(d2026.getFullYear()).toBe(2026)
+    expect(d2026.getUTCFullYear()).toBe(2026)
   })
 })
