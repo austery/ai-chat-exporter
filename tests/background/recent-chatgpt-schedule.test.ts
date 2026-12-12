@@ -1119,3 +1119,69 @@ it('keeps the last preview, oldest pending time and gap visible across a restric
   expect(done!.downloaded).toBe(1)
   expect(listReads).toHaveLength(3)
 })
+
+it('retains a recent page coverage warning even when all visible versions already have receipts', async () => {
+  items = Array.from({ length: 100 }, (_, i) => mockListItem(i + 1, yesterday + 1000 - i))
+  for (let i = 1; i <= 100; i++) storage[recentChatGptVersionKey(id(i))] = startedAt
+  expectedTotal = 150
+  await startWorker()
+  await wake(2000)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    partialCoverage: true,
+    pending: 0,
+    upToDate: 100,
+    outstanding: 0
+  })
+  items = [mockListItem(101, yesterday)]
+  expectedTotal = 1
+  vi.setSystemTime(startedAt + 24 * hour)
+  await startWorker()
+  await wake(2000)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    partialCoverage: false,
+    pending: 0,
+    outstanding: 0,
+    windowGap: true
+  })
+  expect(listReads).toHaveLength(2)
+  expect(detailReads).toEqual([])
+})
+
+it('rejects empty nonterminal pages without advancing or reading details', async () => {
+  schedule.enabled = false
+  items = []
+  expectedTotal = 20
+  await startWorker()
+  const page = await catchUp('preview')
+  expect(page?.previewId).toBeUndefined()
+  expect(storage.scheduledExportStatus?.lastRunError).toBeTruthy()
+  expect(detailReads).toEqual([])
+  expect(downloadCalls).toHaveLength(0)
+})
+
+it.each([
+  { offset: -1, pending: {} },
+  {
+    offset: 0,
+    pending: {},
+    plan: { id: 'plan', items: [], size: 9999, hasMore: true, checkedAt: startedAt }
+  },
+  { offset: 0, pending: {}, plan: { id: 'plan', items: [{ id: 'bad', updatedAt: startedAt }] } },
+  {
+    offset: 0,
+    pending: {},
+    plan: {
+      id: 'plan',
+      items: Array.from({ length: 101 }, (_, i) => ({ id: id(i), updatedAt: startedAt }))
+    }
+  }
+])('rejects invalid checkpoint data before any provider request', async checkpoint => {
+  schedule.enabled = false
+  Object.assign(storage, { 'chatgpt-history-progress-v1': checkpoint })
+  await startWorker()
+  await catchUp('apply', 'plan')
+  expect(storage.scheduledExportStatus?.lastRunError).toBeTruthy()
+  expect(listReads).toEqual([])
+  expect(detailReads).toEqual([])
+  expect(downloadCalls).toHaveLength(0)
+})

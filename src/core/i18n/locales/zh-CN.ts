@@ -17,7 +17,8 @@ export const exportOptions = {
   'List offset {0}': '列表起点 {0}',
   'Missing activity time for {0} entries.': '{0} 条记录缺少活动时间。',
   'Oldest pending activity {0} ({1} tracked)': '最早待处理时间为 {0}（共跟踪 {1} 条）',
-  'The recent window has a gap. Review earlier pages.': '近期窗口有遗漏，请检查更早的记录。',
+  'The recent window may have gaps. Check the history pages.':
+    '近期记录可能有遗漏，请检查历史列表。',
   'End of list reached. Changes during paging can leave gaps.':
     '已到列表末尾。翻页期间的变动仍可能造成遗漏。',
   'Cannot start a history check. Check the background task status.':

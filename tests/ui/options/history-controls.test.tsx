@@ -39,6 +39,8 @@ it('separates manual page coverage from the recent activity window', () => {
         pending: 1,
         discovered: 1,
         partialCoverage: true,
+        stoppedAfterConsecutiveFailures: mode === 'apply',
+        windowGap: true,
         unknownVersions: 1,
         upToDate: 0
       }
@@ -62,6 +64,8 @@ it('separates manual page coverage from the recent activity window', () => {
   for (const mode of ['preview', 'apply'] as const) {
     view.rerender(panels(mode))
     expect(view.queryByText(/first list page may not cover/)).toBeNull()
+    expect(view.getByText(/recent window may have gaps/)).toBeTruthy()
+    if (mode === 'apply') expect(view.getByText(/Stopped after 3 failed attempts/)).toBeTruthy()
     expect(view.getByText(/This page may leave gaps/)).toBeTruthy()
     expect(view.getByRole('button', { name: 'Download previewed batch' })).toBeTruthy()
   }

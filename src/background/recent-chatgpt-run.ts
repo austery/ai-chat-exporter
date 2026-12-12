@@ -113,7 +113,7 @@ export async function runRecentChatGptExport(
   }
 
   try {
-    // Consume the slot before a tab or provider request can start, including on an empty page.
+    // Only a scheduled check consumes its slot before opening the provider tab.
     throwIfExportCancelled(signal)
     // Stop on a settings read failure instead of falling back to options
     // that may disable redaction. Recheck opt-in before opening the tab.

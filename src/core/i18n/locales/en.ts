@@ -16,8 +16,8 @@ export const exportOptions = {
   'List offset {0}': 'List offset {0}',
   'Missing activity time for {0} entries.': 'Missing activity time for {0} entries.',
   'Oldest pending activity {0} ({1} tracked)': 'Oldest pending activity {0} ({1} tracked)',
-  'The recent window has a gap. Review earlier pages.':
-    'The recent window has a gap. Review earlier pages.',
+  'The recent window may have gaps. Check the history pages.':
+    'The recent window may have gaps. Check the history pages.',
   'End of list reached. Changes during paging can leave gaps.':
     'End of list reached. Changes during paging can leave gaps.',
   'Cannot start a history check. Check the background task status.':

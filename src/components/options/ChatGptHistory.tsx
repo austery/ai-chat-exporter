@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { t, localeTag, type Locale } from '../../core/i18n'
 import type { ScheduledExportStatus } from '../../core/types'
-import type { CatchUpRequest } from '../../core/recent-chatgpt'
+import {
+  RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT,
+  type CatchUpRequest
+} from '../../core/recent-chatgpt'
 import { sendBackgroundMessage } from '../../platform/background-messages'
 
 /** Show the last page, outstanding activity and explicit manual recovery controls. */
@@ -49,6 +52,15 @@ export function ChatGptHistory({
               )}
             </p>
             {page.offset !== undefined && <p>{t('List offset {0}', locale, page.offset)}</p>}
+            {page.mode && page.stoppedAfterConsecutiveFailures && (
+              <p>
+                {t(
+                  'Stopped after {0} failed attempts in a row.',
+                  locale,
+                  RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT
+                )}
+              </p>
+            )}
             {page.mode && page.partialCoverage && (
               <p>
                 {t(
@@ -72,7 +84,7 @@ export function ChatGptHistory({
             )}
             {page.windowGap && (
               <p className="status-bad">
-                {t('The recent window has a gap. Review earlier pages.', locale)}
+                {t('The recent window may have gaps. Check the history pages.', locale)}
               </p>
             )}
             {page.endOfList && (

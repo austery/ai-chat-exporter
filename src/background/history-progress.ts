@@ -43,7 +43,13 @@ export async function loadProgress(request?: CatchUpRequest) {
       !plan ||
       plan.id !== request.previewId ||
       !Array.isArray(plan.items) ||
-      plan.items.length > RECENT_CHATGPT_PAGE_SIZE ||
+      !Number.isFinite(plan.checkedAt) ||
+      typeof plan.hasMore !== 'boolean' ||
+      !Number.isSafeInteger(plan.size) ||
+      plan.size < plan.items.length ||
+      plan.size > RECENT_CHATGPT_PAGE_SIZE ||
+      (plan.hasMore && !plan.size) ||
+      !Number.isSafeInteger(state.offset + plan.size) ||
       !plan.items.every(item => isRecentChatGptId(item.id) && Number.isFinite(item.updatedAt))
     )
       throw new Error('Preview required')
@@ -92,7 +98,9 @@ export async function planPage(
   }
   const inventory = updateRecentInventory(state.pending, state.lastRecentAt, now, eligible, version)
   state.pending = inventory.pending
-  state.windowGap ||= inventory.windowGap
+  // A full first page can hide older activity even with zero known pending IDs.
+  // Manual pagination alone does not imply a missed recent window.
+  state.windowGap ||= inventory.windowGap || (!request && counts.partialCoverage)
   if (!request) state.lastRecentAt = now
   const discovered = prior?.size ?? items.length
   const status: RecentChatGptRunStatus = {

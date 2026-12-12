@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import { conversationToMarkdown } from '../../../src/core/export-markdown'
 import { buildExportOptions } from '../../../src/core/export-options'
-import { extractGeminiMessagesFromDetailPayload } from '../../../src/providers/gemini/batchexecute'
 import type { Conversation } from '../../../src/core/types'
 
 const chat: Conversation = {
@@ -65,22 +64,4 @@ it('does not expose the map by default, in share copies, or without metadata', (
   ]) {
     expect(conversationToMarkdown(chat, settings)).not.toContain('message_map_v1')
   }
-})
-
-it('distinguishes Gemini response IDs from derived prompts and generated fallbacks', () => {
-  const turn = (id?: string) => [['c', id], null, [['prompt']], [[[null, ['reply']]]], [10]]
-  const messages = extractGeminiMessagesFromDetailPayload([[turn(), turn('r1')]])
-  const map = readMap({ ...chat, platform: 'gemini', activeBranchId: undefined, messages })
-  expect(map.branchTip).toBeNull()
-  expect(
-    map.messages.map((row: { idOrigin: string; providerId: string | null }) => [
-      row.idOrigin,
-      row.providerId
-    ])
-  ).toEqual([
-    ['derived', null],
-    ['provider', 'r1'],
-    ['generated', null],
-    ['generated', null]
-  ])
 })

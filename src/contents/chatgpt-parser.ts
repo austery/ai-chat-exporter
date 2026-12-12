@@ -411,7 +411,7 @@ export class ChatGPTParser implements ProviderParser {
     return conversations
   }
 
-  /** Fetch one metadata page for the bounded schedule; never paginate or use the sidebar. */
+  /** Fetch one API page at the manual offset or page zero for a scheduled check. */
   async fetchRecentChatGptPage(offset = 0): Promise<RecentChatGptPage> {
     const token = await this.getAccessToken(true)
     const response = await this.fetchConversationPage(offset, RECENT_CHATGPT_PAGE_SIZE, token, true)
