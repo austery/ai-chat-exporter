@@ -11,6 +11,20 @@ import {
 import { createScheduledRunId } from '../core/scheduled-run-state'
 
 export const HISTORY_PROGRESS_KEY = 'chatgpt-history-progress-v1'
+const historyErrors = {
+  checkpoint: 'The saved history checkpoint is invalid. Check local storage before resuming.',
+  preview: 'This page plan has expired. Preview the history page again.',
+  empty: 'ChatGPT returned an empty page before the end of the list. Retry the preview.',
+  settings: 'Cannot read export settings. Check the saved settings and retry.'
+}
+
+/** Allow only local diagnostic text to reach the persisted run status. */
+export class HistoryCheckError extends Error {
+  constructor(readonly reason: keyof typeof historyErrors) {
+    super(historyErrors[reason])
+  }
+}
+
 type Candidate = { id: string; updatedAt: number }
 
 interface PagePlan {
@@ -36,12 +50,12 @@ export async function loadProgress(request?: CatchUpRequest) {
   const stored =
     await chrome.storage.local.get<Record<string, HistoryProgress>>(HISTORY_PROGRESS_KEY)
   const state = stored[HISTORY_PROGRESS_KEY] ?? { offset: 0, pending: {} }
-  if (!Number.isSafeInteger(state.offset) || state.offset < 0) throw new Error('Invalid checkpoint')
+  if (!Number.isSafeInteger(state.offset) || state.offset < 0)
+    throw new HistoryCheckError('checkpoint')
   if (request?.action === 'apply') {
     const plan = state.plan
+    if (!plan || plan.id !== request.previewId) throw new HistoryCheckError('preview')
     if (
-      !plan ||
-      plan.id !== request.previewId ||
       !Array.isArray(plan.items) ||
       !Number.isFinite(plan.checkedAt) ||
       typeof plan.hasMore !== 'boolean' ||
@@ -50,9 +64,9 @@ export async function loadProgress(request?: CatchUpRequest) {
       plan.size > RECENT_CHATGPT_PAGE_SIZE ||
       (plan.hasMore && !plan.size) ||
       !Number.isSafeInteger(state.offset + plan.size) ||
-      !plan.items.every(item => isRecentChatGptId(item.id) && Number.isFinite(item.updatedAt))
+      !plan.items.every(item => isRecentChatGptId(item?.id) && Number.isFinite(item.updatedAt))
     )
-      throw new Error('Preview required')
+      throw new HistoryCheckError('checkpoint')
   }
   return state
 }
@@ -69,7 +83,7 @@ export async function planPage(
   const items = page.items.slice(0, RECENT_CHATGPT_PAGE_SIZE)
   const hasMore = page.hasMore !== false || page.items.length > items.length
   if (request?.action === 'preview' && hasMore && !items.length)
-    throw new Error('Empty nonterminal page')
+    throw new HistoryCheckError('empty')
   const ids = new Set([
     ...Object.keys(state.pending),
     ...items.map(item => item.id).filter(isRecentChatGptId)

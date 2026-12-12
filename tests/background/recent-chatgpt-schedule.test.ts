@@ -970,7 +970,9 @@ it('retains a failed download and blocks stale preview tokens and provider waits
   items = [mockListItem(1, yesterday - 1)]
   await startWorker()
   const plan = await catchUp('preview')
-  await catchUp('apply', 'wrong')
+  const stale = await catchUp('apply', 'wrong')
+  expect(storage.scheduledExportStatus?.lastRunError).toMatch(/preview.*again/i)
+  expect(stale?.previewId).toBeUndefined()
   expect(detailReads).toEqual([])
   completeImmediately = false
   await catchUp('apply', plan!.previewId, 0)
@@ -1154,7 +1156,7 @@ it('rejects empty nonterminal pages without advancing or reading details', async
   await startWorker()
   const page = await catchUp('preview')
   expect(page?.previewId).toBeUndefined()
-  expect(storage.scheduledExportStatus?.lastRunError).toBeTruthy()
+  expect(storage.scheduledExportStatus?.lastRunError).toMatch(/empty page/i)
   expect(detailReads).toEqual([])
   expect(downloadCalls).toHaveLength(0)
 })
@@ -1180,8 +1182,55 @@ it.each([
   Object.assign(storage, { 'chatgpt-history-progress-v1': checkpoint })
   await startWorker()
   await catchUp('apply', 'plan')
-  expect(storage.scheduledExportStatus?.lastRunError).toBeTruthy()
+  expect(storage.scheduledExportStatus?.lastRunError).toMatch(/checkpoint/i)
   expect(listReads).toEqual([])
   expect(detailReads).toEqual([])
   expect(downloadCalls).toHaveLength(0)
+})
+
+it.each(['missing', 'read failure'])(
+  'reports unavailable settings without exposing a %s',
+  async failure => {
+    schedule.enabled = false
+    await startWorker()
+    if (failure === 'missing') delete storage.settings
+    else settingsReadFails = true
+    await catchUp('preview')
+    expect(storage.scheduledExportStatus?.lastRunError).toMatch(/export settings/i)
+    expect(storage.scheduledExportStatus?.lastRunAt).toBeTruthy()
+    expect(JSON.stringify(storage)).not.toContain('Synthetic settings storage')
+    expect(openedTabs).toEqual([])
+  }
+)
+
+it('accepts a change during a paced manual apply and defers a detail ahead of the clock', async () => {
+  schedule.enabled = false
+  items = [
+    mockListItem(1, startedAt - 1),
+    mockListItem(2, startedAt - 2),
+    mockListItem(3, startedAt - 3)
+  ]
+  await startWorker()
+  const plan = await catchUp('preview')
+  const now = Date.now()
+  activityOverrides[id(2)] = now + 500
+  activityOverrides[id(3)] = now + 60000
+  const first = await catchUp('apply', plan!.previewId)
+  expect(first).toMatchObject({
+    downloaded: 2,
+    failed: 0,
+    pending: 1,
+    offset: 0,
+    previewId: plan!.previewId
+  })
+  expect(storage[recentChatGptVersionKey(id(2))]).toBe(now + 500)
+  expect(storage[recentChatGptVersionKey(id(3))]).toBeUndefined()
+  expect(first?.oldestPendingAt).toBe(now + 60000)
+  await startWorker()
+  await catchUp('apply', plan!.previewId)
+  expect(detailReads).toEqual([id(1), id(2), id(3)])
+  vi.advanceTimersByTime(60000)
+  const done = await catchUp('apply', plan!.previewId)
+  expect(done).toMatchObject({ downloaded: 1, failed: 0, pending: 0, endOfList: true })
+  expect(storage[recentChatGptVersionKey(id(3))]).toBe(now + 60000)
 })

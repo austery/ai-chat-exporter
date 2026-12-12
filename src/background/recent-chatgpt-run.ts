@@ -1,4 +1,4 @@
-import { loadProgress, planPage } from './history-progress'
+import { HistoryCheckError, loadProgress, planPage } from './history-progress'
 import { isTranscriptVerified } from '../core/conversation-integrity'
 import { hasUsableConversation } from '../core/bulk-conversation'
 import { conversationToMarkdown } from '../core/export-markdown'
@@ -61,8 +61,11 @@ function activeRecentSettings(settings: SettingsStorage['settings']) {
 }
 
 async function readActiveRecentSettings(catchUp?: CatchUpRequest) {
-  const { settings } = await chrome.storage.local.get<SettingsStorage>('settings')
-  return catchUp && settings ? mergeExtensionSettings(settings) : activeRecentSettings(settings)
+  const { settings } = await chrome.storage.local.get<SettingsStorage>('settings').catch(() => {
+    throw new HistoryCheckError('settings')
+  })
+  if (catchUp && !settings) throw new HistoryCheckError('settings')
+  return catchUp ? mergeExtensionSettings(settings) : activeRecentSettings(settings)
 }
 
 interface RecentResponse<T> {
@@ -82,7 +85,7 @@ export async function runRecentChatGptExport(
   catchUp?: CatchUpRequest
 ): Promise<void> {
   const { status } = reporter
-  const previousPage = status.recentChatGpt
+  const previousPage = status.recentChatGpt && { ...status.recentChatGpt }
   status.recentChatGpt = { checkedAt: runStartedAt, pending: 0, unknownVersions: 0, upToDate: 0 }
   let tabId: number | undefined
   const scheduleState: RecentChatGptScheduleState = { lastAttemptAt: runStartedAt }
@@ -117,13 +120,17 @@ export async function runRecentChatGptExport(
     throwIfExportCancelled(signal)
     // Stop on a settings read failure instead of falling back to options
     // that may disable redaction. Recheck opt-in before opening the tab.
-    const stored = await chrome.storage.local.get<
-      SettingsStorage & {
-        [RECENT_CHATGPT_SCHEDULE_KEY]?: RecentChatGptScheduleState
-      }
-    >(['settings', RECENT_CHATGPT_SCHEDULE_KEY])
+    const stored = await chrome.storage.local
+      .get<
+        SettingsStorage & {
+          [RECENT_CHATGPT_SCHEDULE_KEY]?: RecentChatGptScheduleState
+        }
+      >(['settings', RECENT_CHATGPT_SCHEDULE_KEY])
+      .catch(() => {
+        throw new HistoryCheckError('settings')
+      })
     if (!catchUp && !activeRecentSettings(stored.settings)) return
-    if (catchUp && !stored.settings) throw new Error('Settings unavailable')
+    if (catchUp && !stored.settings) throw new HistoryCheckError('settings')
     const previous = stored[RECENT_CHATGPT_SCHEDULE_KEY]
     if ((previous?.retryAfterUntil ?? 0) > runStartedAt) {
       status.recentChatGpt.retryAfterUntil = previous?.retryAfterUntil
@@ -250,9 +257,8 @@ export async function runRecentChatGptExport(
       }
 
       const conversation = detail.data
-      // The detail can change while the list is read. Only stage a version
-      // whose provider time is at least as recent as the selected list entry
-      // and still belongs to this run's window.
+      // Scheduled checks have a fixed window. A manual batch can accept
+      // newer activity that arrived during the delay between requests.
       const version = conversation.providerUpdatedAt
       if (
         conversation.platform !== 'chatgpt' ||
@@ -262,9 +268,18 @@ export async function runRecentChatGptExport(
         version === undefined ||
         !Number.isFinite(version) ||
         version < item.updatedAt ||
-        version > runStartedAt
+        (!catchUp && version > runStartedAt)
       ) {
         if (await stopAfterItemFailure('detail_incomplete', item.id, item.updatedAt)) break
+        continue
+      }
+
+      if (catchUp && version > Date.now()) {
+        status.recentChatGpt.pending += 1
+        // The bounded inventory may have dropped this ID. The plan still retains it.
+        if (checkpoint.pending[item.id] !== undefined)
+          checkpoint.pending[item.id] = Math.max(checkpoint.pending[item.id], version)
+        await defer(item.id, version)
         continue
       }
 
@@ -348,7 +363,17 @@ export async function runRecentChatGptExport(
       status.lastRunCancelled = true
     } else {
       reporter.markPlatformStatus('chatgpt', 'error')
-      status.lastRunError = 'The recent ChatGPT check could not finish.'
+      status.lastRunError =
+        error instanceof HistoryCheckError
+          ? error.message
+          : 'The recent ChatGPT check could not finish.'
+      if (
+        previousPage &&
+        error instanceof HistoryCheckError &&
+        (error.reason === 'preview' || error.reason === 'checkpoint')
+      ) {
+        delete previousPage.previewId
+      }
     }
   } finally {
     // A blocked check has no new page. Keep the previous page and its resume

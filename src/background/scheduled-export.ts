@@ -32,6 +32,7 @@ import {
   type CatchUpRequest,
   type RecentChatGptScheduleState
 } from '../core/recent-chatgpt'
+import { HistoryCheckError } from './history-progress'
 import { runRecentChatGptExport } from './recent-chatgpt-run'
 import { runScheduledExportForPlatform } from './scheduled-platform-run'
 import { getScheduledExportSettings } from './scheduled-settings'
@@ -129,7 +130,11 @@ async function checkAndRunScheduledExports(
   // A manual history run cannot fall back to a larger budget after a storage error.
   const config = catchUp
     ? mergeScheduledExportSettings(
-        (await chrome.storage.local.get<SettingsStorage>('settings')).settings?.scheduledExport
+        (
+          await chrome.storage.local.get<SettingsStorage>('settings').catch(() => {
+            throw new HistoryCheckError('settings')
+          })
+        ).settings?.scheduledExport
       )
     : await getScheduledExportSettings()
   if (!config.enabled && !force && !catchUp) return
@@ -273,7 +278,7 @@ export function startScheduledExport(force: boolean, catchUp?: CatchUpRequest): 
     }
     await checkAndRunScheduledExports(force, controller.signal, runId, catchUp)
   })()
-    .catch(async () => {
+    .catch(async error => {
       // Keep the service worker promise handled while retaining a diagnostic
       // that does not include conversation text or credentials.
       log.error('Run could not start or finish; retained state will be retried')
@@ -281,16 +286,30 @@ export function startScheduledExport(force: boolean, catchUp?: CatchUpRequest): 
         const stored = await chrome.storage.local.get<{
           scheduledExportStatus?: Record<string, unknown>
         }>('scheduledExportStatus')
-        await chrome.storage.local.set({
-          scheduledExportStatus: {
-            lastRunExported: 0,
-            lastRunFailed: 0,
-            ...stored.scheduledExportStatus,
-            isRunning: false,
-            lastRunError:
-              'Scheduled export state could not be reconciled. Please retry after pending downloads finish.'
-          }
-        })
+        const previous = stored.scheduledExportStatus
+        const failedAt = Date.now()
+        const scheduledExportStatus =
+          error instanceof HistoryCheckError
+            ? {
+                runId,
+                lastRunAt: failedAt,
+                lastRunFinishedAt: failedAt,
+                lastRunExported: 0,
+                lastRunFailed: 0,
+                recentChatGpt: previous?.recentChatGpt,
+                platformStatuses: previous?.platformStatuses,
+                isRunning: false,
+                lastRunError: error.message
+              }
+            : {
+                lastRunExported: 0,
+                lastRunFailed: 0,
+                ...previous,
+                isRunning: false,
+                lastRunError:
+                  'Scheduled export state could not be reconciled. Please retry after pending downloads finish.'
+              }
+        await chrome.storage.local.set({ scheduledExportStatus })
       } catch {
         log.warn('Could not save reconciliation status')
       }
