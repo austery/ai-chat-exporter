@@ -1,5 +1,6 @@
 import {
   RECENT_CHATGPT_PAGE_SIZE,
+  RECENT_CHATGPT_MANUAL_MAX_PAGES,
   isRecentChatGptId,
   recentChatGptVersionKey,
   updateRecentInventory,
@@ -15,6 +16,7 @@ const historyErrors = {
   checkpoint: 'The saved history checkpoint is invalid. Check local storage before resuming.',
   preview: 'This page plan has expired. Preview the history page again.',
   empty: 'ChatGPT returned an empty page before the end of the list. Retry the preview.',
+  disabled: 'Enable Stage recently changed chats before exporting a date range.',
   settings: 'Cannot read export settings. Check the saved settings and retry.'
 }
 
@@ -50,7 +52,16 @@ export async function loadProgress(request?: CatchUpRequest) {
   const stored =
     await chrome.storage.local.get<Record<string, HistoryProgress>>(HISTORY_PROGRESS_KEY)
   const state = stored[HISTORY_PROGRESS_KEY] ?? { offset: 0, pending: {} }
-  if (!Number.isSafeInteger(state.offset) || state.offset < 0)
+  if (
+    !Number.isSafeInteger(state.offset) ||
+    state.offset < 0 ||
+    !state.pending ||
+    typeof state.pending !== 'object' ||
+    Array.isArray(state.pending) ||
+    !Object.entries(state.pending).every(
+      ([id, stamp]) => isRecentChatGptId(id) && Number.isFinite(stamp) && stamp > 0
+    )
+  )
     throw new HistoryCheckError('checkpoint')
   if (request?.action === 'apply') {
     const plan = state.plan
@@ -76,11 +87,15 @@ export async function planPage(
   state: HistoryProgress,
   page: RecentChatGptPage,
   now: number,
-  request?: CatchUpRequest
+  request?: CatchUpRequest,
+  recentDays?: number
 ) {
   const applying = request?.action === 'apply'
   const prior = applying ? state.plan : undefined
-  const items = page.items.slice(0, RECENT_CHATGPT_PAGE_SIZE)
+  const limit = recentDays
+    ? RECENT_CHATGPT_MANUAL_MAX_PAGES * RECENT_CHATGPT_PAGE_SIZE
+    : RECENT_CHATGPT_PAGE_SIZE
+  const items = page.items.slice(0, limit)
   const hasMore = page.hasMore !== false || page.items.length > items.length
   if (request?.action === 'preview' && hasMore && !items.length)
     throw new HistoryCheckError('empty')
@@ -95,7 +110,8 @@ export async function planPage(
     hasMore,
     prior?.checkedAt ?? now,
     version,
-    !!request
+    !!request,
+    recentDays
   )
   const missingActivity =
     prior?.missingActivity ?? items.filter(item => !Number.isFinite(item.updatedAt)).length
@@ -115,10 +131,11 @@ export async function planPage(
   // A full first page can hide older activity even with zero known pending IDs.
   // Manual pagination alone does not imply a missed recent window.
   state.windowGap ||= inventory.windowGap || (!request && counts.partialCoverage)
-  if (!request) state.lastRecentAt = now
+  if (!request && !recentDays) state.lastRecentAt = now
   const discovered = prior?.size ?? items.length
   const status: RecentChatGptRunStatus = {
     ...counts,
+    recentDays,
     partialCoverage: prior?.partialCoverage ?? counts.partialCoverage,
     checkedAt: now,
     pending: eligible.length,

@@ -353,6 +353,20 @@ export const options = {
     'Rate limited: {0}. New reads for these providers stopped; queued conversations remain eligible next run. Reduce conversation concurrency or increase the request delay before retrying.',
   'Error:': 'Error:',
   'No background exports completed yet.': 'No background exports completed yet.',
+  'ChatGPT activity window (days, including today)':
+    'ChatGPT activity window (days, including today)',
+  'Export recent ChatGPT chats now': 'Export recent ChatGPT chats now',
+  'ChatGPT export requested. Check the run status below.':
+    'ChatGPT export requested. Check the run status below.',
+  'Could not start the recent ChatGPT export.': 'Could not start the recent ChatGPT export.',
+  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.':
+    'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.',
+  'Last ChatGPT export window (days, including today) {0}':
+    'Last ChatGPT export window (days, including today) {0}',
+  '{0} with no known saved version, {1} already up to date.':
+    '{0} with no known saved version, {1} already up to date.',
+  'The scan may not cover the full activity window.':
+    'The scan may not cover the full activity window.',
   'Trigger Run Now': 'Trigger Run Now',
   'Clear Logs & History': 'Clear Logs & History',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':

@@ -236,6 +236,12 @@ this mode does not search older pages or cover the gap between weekly runs.
 Changed versions are saved as separate Markdown files in
 `Downloads/AI Chat Exports/ChatGPT Recent/`.
 
+### Export recent ChatGPT chats now
+
+Turn on **Stage recently changed chats**. You can leave **Enable Scheduled Export** off. Select one to seven local calendar days, including today. The default is three. Choose **Export recent ChatGPT chats now**. This starts downloads directly. It scans up to five pages and obeys the existing detail limit, provider waits, privacy settings and Stop control. The automatic check still reads one page.
+
+**Trigger Run Now** skips this mode. When only recent ChatGPT is selected, that button is disabled. The recent action and history preview share confirmed version records. A newer version of an existing conversation can download again. View the number already up to date even when scheduling is off. A recent scan leaves the saved history offset and plan in place. If the visible status changes, preview the saved offset again to resume.
+
 ### Check earlier ChatGPT pages
 
 Expand **Scheduled Auto-Export** and use **ChatGPT history**. You can leave the schedule off. Stay in the same account throughout a check.

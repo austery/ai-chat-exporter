@@ -35,6 +35,7 @@ import {
   handleStopRecoveryProtection,
   handleWriteRecoveryCheckpoint
 } from './recovery'
+import { RECENT_CHATGPT_MANUAL_MAX_DAYS } from '../core/recent-chatgpt'
 import { isExtensionPageSender } from './sender'
 import {
   handleScheduledExportRun,
@@ -90,6 +91,18 @@ export const HANDLERS: BackgroundHandlerTable = {
     return startScheduledExport(false, data) ? { data: true } : { error: 'Export already running' }
   },
   SCHEDULED_EXPORT_RUN: () => handleScheduledExportRun(),
+  RECENT_CHATGPT_EXPORT_RUN: async ({ data }, sender) => {
+    if (
+      !isExtensionPageSender(sender) ||
+      !Number.isInteger(data?.days) ||
+      data.days < 1 ||
+      data.days > RECENT_CHATGPT_MANUAL_MAX_DAYS
+    )
+      return { error: 'Invalid ChatGPT activity window.' }
+    return startScheduledExport(false, { action: 'recent', days: data.days })
+      ? { data: true }
+      : { error: 'Export already running' }
+  },
   SCHEDULED_EXPORT_CLEAR_HISTORY: () => handleClearExportHistory(),
   SCHEDULED_EXPORT_STOP: () => handleScheduledExportStop(),
   GET_EXPORTED_CONVERSATION_IDS: ({ data }) => handleGetExportedConversationIds(data)

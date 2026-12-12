@@ -89,15 +89,16 @@ const VALID: { [T in BackgroundRequestType]: BackgroundRequestOf<T> } = {
   },
   CHATGPT_CATCH_UP: { type: 'CHATGPT_CATCH_UP', data: { action: 'preview' } },
   SCHEDULED_EXPORT_RUN: { type: 'SCHEDULED_EXPORT_RUN' },
+  RECENT_CHATGPT_EXPORT_RUN: { type: 'RECENT_CHATGPT_EXPORT_RUN', data: { days: 3 } },
   SCHEDULED_EXPORT_CLEAR_HISTORY: { type: 'SCHEDULED_EXPORT_CLEAR_HISTORY' },
   SCHEDULED_EXPORT_STOP: { type: 'SCHEDULED_EXPORT_STOP' },
   GET_EXPORTED_CONVERSATION_IDS: { type: 'GET_EXPORTED_CONVERSATION_IDS', data: 'chatgpt' }
 }
 
 describe('isBackgroundRequest', () => {
-  it('lists exactly the 25 message types the worker handles', () => {
+  it('lists exactly the 26 message types the worker handles', () => {
     expect([...BACKGROUND_REQUEST_TYPES].sort()).toEqual(Object.keys(VALID).sort())
-    expect(BACKGROUND_REQUEST_TYPES).toHaveLength(25)
+    expect(BACKGROUND_REQUEST_TYPES).toHaveLength(26)
   })
 
   it.each(Object.entries(VALID))('accepts a valid %s request', (_type, request) => {
@@ -328,6 +329,9 @@ describe('background router', () => {
   })
 
   it('restricts preview and recovery controls to extension pages', async () => {
+    expect(await send(VALID.RECENT_CHATGPT_EXPORT_RUN, contentScript)).toEqual({
+      error: 'Invalid ChatGPT activity window.'
+    })
     expect(await send(VALID.CHATGPT_CATCH_UP, contentScript)).toEqual({
       error: 'Invalid catch-up request'
     })

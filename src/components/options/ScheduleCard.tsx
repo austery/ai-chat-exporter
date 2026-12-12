@@ -121,6 +121,10 @@ export function ScheduleCard({
 
           {/* Scheduled Export Status and History panel */}
           <ScheduleStatusPanel
+            hasOtherProvider={Object.entries(scheduleSettings.platforms).some(
+              ([name, config]) => name !== 'chatgpt' && config.enabled
+            )}
+            recentChatGptEnabled={scheduleSettings.platforms.chatgpt.recentChangedOnly === true}
             scheduleStatus={scheduleStatus}
             stoppingScheduledExport={stoppingScheduledExport}
             locale={locale}

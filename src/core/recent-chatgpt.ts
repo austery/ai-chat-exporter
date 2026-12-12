@@ -6,6 +6,8 @@ export const RECENT_CHATGPT_MAX_PER_RUN = 100
 export const DEFAULT_RECENT_CHATGPT_MAX_PER_RUN = 3
 export const RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT = 3
 export const RECENT_CHATGPT_PAGE_SIZE = 100
+export const RECENT_CHATGPT_MANUAL_MAX_DAYS = 7
+export const RECENT_CHATGPT_MANUAL_MAX_PAGES = 5
 
 export function clampRecentChatGptMaxPerRun(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
@@ -30,7 +32,10 @@ export interface RecentChatGptScheduleState {
 
 export type CatchUpRequest = { action: 'preview' } | { action: 'apply'; previewId: string }
 
+export type ManualChatGptRequest = CatchUpRequest | { action: 'recent'; days: number }
+
 export interface RecentChatGptRunStatus {
+  recentDays?: number
   mode?: 'preview' | 'apply'
   offset?: number
   previewId?: string
@@ -56,9 +61,9 @@ export interface RecentChatGptRunStatus {
 export const recentChatGptVersionKey = (id: string) => `scheduledExport-chatgptRecentVersion-${id}`
 
 /** Use the same local calendar as the scheduled-export clock. */
-export function recentChatGptWindowStart(runStartedAt: number): number {
+export function recentChatGptWindowStart(runStartedAt: number, days = 2): number {
   const date = new Date(runStartedAt)
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1).getTime()
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - (days - 1)).getTime()
 }
 
 export function isRecentChatGptId(value: unknown): value is string {
@@ -81,9 +86,10 @@ export function selectRecentChatGptCandidates(
   hasMore: boolean,
   runStartedAt: number,
   completedVersion: (id: string) => unknown,
-  allHistory = false
+  allHistory = false,
+  days = 2
 ) {
-  const cutoff = allHistory ? 0 : recentChatGptWindowStart(runStartedAt)
+  const cutoff = allHistory ? 0 : recentChatGptWindowStart(runStartedAt, days)
   const dated = items.filter(hasActivityTime)
   const ordered = dated.every(
     (item, index) => index === 0 || dated[index - 1].updatedAt >= item.updatedAt

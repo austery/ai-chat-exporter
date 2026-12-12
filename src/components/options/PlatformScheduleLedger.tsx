@@ -225,6 +225,7 @@ export function PlatformScheduleLedger({
 
                   {recentStatus &&
                     !recentStatus.mode &&
+                    !recentStatus.recentDays &&
                     recentStatus.partialCoverage !== undefined && (
                       <div className="platform-hint" role="status">
                         {recentStatus.partialCoverage && (

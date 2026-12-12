@@ -7,7 +7,10 @@ import { mergeExtensionSettings, type SettingsStorage } from '../core/types'
 import {
   RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT,
   recentChatGptMaxPerRun,
-  type CatchUpRequest,
+  type ManualChatGptRequest,
+  RECENT_CHATGPT_MANUAL_MAX_PAGES,
+  RECENT_CHATGPT_PAGE_SIZE,
+  recentChatGptWindowStart,
   RECENT_CHATGPT_SCHEDULE_KEY,
   RECENT_CHATGPT_STAGING_FOLDER,
   type RecentChatGptPage,
@@ -49,7 +52,17 @@ import type { ScheduledStatusReporter } from './scheduled-status'
 
 const DEFAULT_RATE_LIMIT_BACKOFF_MS = 15 * 60_000
 
-function activeRecentSettings(settings: SettingsStorage['settings']) {
+function activeRecentSettings(
+  settings: SettingsStorage['settings'],
+  manual?: ManualChatGptRequest
+) {
+  if (manual && !settings) throw new HistoryCheckError('settings')
+  if (
+    manual?.action === 'recent' &&
+    settings?.scheduledExport?.platforms?.chatgpt?.recentChangedOnly !== true
+  )
+    throw new HistoryCheckError('disabled')
+  if (manual) return mergeExtensionSettings(settings)
   const schedule = settings?.scheduledExport
   if (
     schedule?.enabled !== true ||
@@ -60,12 +73,11 @@ function activeRecentSettings(settings: SettingsStorage['settings']) {
   return mergeExtensionSettings(settings)
 }
 
-async function readActiveRecentSettings(catchUp?: CatchUpRequest) {
+async function readActiveRecentSettings(manual?: ManualChatGptRequest) {
   const { settings } = await chrome.storage.local.get<SettingsStorage>('settings').catch(() => {
     throw new HistoryCheckError('settings')
   })
-  if (catchUp && !settings) throw new HistoryCheckError('settings')
-  return catchUp ? mergeExtensionSettings(settings) : activeRecentSettings(settings)
+  return activeRecentSettings(settings, manual)
 }
 
 interface RecentResponse<T> {
@@ -74,7 +86,7 @@ interface RecentResponse<T> {
   meta?: { restriction?: RecentChatGptRestriction }
 }
 
-/** One due slot, one list page and serial staging within the configured cap. */
+/** Run a scheduled first page, a manual date range or an explicit history preview/apply. */
 export async function runRecentChatGptExport(
   runStartedAt: number,
   config: ScheduledExportSettings,
@@ -82,8 +94,10 @@ export async function runRecentChatGptExport(
   reporter: ScheduledStatusReporter,
   signal?: AbortSignal,
   runId?: string,
-  catchUp?: CatchUpRequest
+  manual?: ManualChatGptRequest
 ): Promise<void> {
+  const recentDays = manual?.action === 'recent' ? manual.days : undefined
+  const catchUp = manual?.action === 'recent' ? undefined : manual
   const { status } = reporter
   const previousPage = status.recentChatGpt && { ...status.recentChatGpt }
   status.recentChatGpt = { checkedAt: runStartedAt, pending: 0, unknownVersions: 0, upToDate: 0 }
@@ -129,8 +143,7 @@ export async function runRecentChatGptExport(
       .catch(() => {
         throw new HistoryCheckError('settings')
       })
-    if (!catchUp && !activeRecentSettings(stored.settings)) return
-    if (catchUp && !stored.settings) throw new HistoryCheckError('settings')
+    if (!activeRecentSettings(stored.settings, manual)) return
     const previous = stored[RECENT_CHATGPT_SCHEDULE_KEY]
     if ((previous?.retryAfterUntil ?? 0) > runStartedAt) {
       status.recentChatGpt.retryAfterUntil = previous?.retryAfterUntil
@@ -138,7 +151,7 @@ export async function runRecentChatGptExport(
       return
     }
     if (previous?.deferred) scheduleState.deferred = previous.deferred
-    if (catchUp) scheduleState.lastAttemptAt = previous?.lastAttemptAt ?? 0
+    if (manual) scheduleState.lastAttemptAt = previous?.lastAttemptAt ?? 0
     else await persistSchedule()
     const checkpoint = await loadProgress(catchUp)
     throwIfExportCancelled(signal)
@@ -155,33 +168,54 @@ export async function runRecentChatGptExport(
     await waitForContentScript(tabId, 'chatgpt', 10_000, signal)
     throwIfExportCancelled(signal)
 
-    let page: RecentChatGptPage
+    const pacer = new ScheduledRequestPacer(config.requestDelayMs)
+    const page: RecentChatGptPage = { items: [], hasMore: true }
     if (catchUp?.action === 'apply') {
       const plan = checkpoint.plan!
-      page = { items: plan.items, hasMore: plan.hasMore }
+      page.items = plan.items
+      page.hasMore = plan.hasMore
     } else {
-      const list: RecentResponse<RecentChatGptPage> | undefined = await chrome.tabs.sendMessage(
-        tabId,
-        {
-          type: 'FETCH_RECENT_CHATGPT_PAGE',
-          ...(catchUp ? { data: { offset: checkpoint.offset } } : {})
+      const maxPages = recentDays ? RECENT_CHATGPT_MANUAL_MAX_PAGES : 1
+      const cutoff = recentChatGptWindowStart(runStartedAt, recentDays)
+      for (let index = 0; index < maxPages && page.hasMore; index++) {
+        if (recentDays) {
+          await pacer.waitForTurn(signal)
+          await readActiveRecentSettings(manual)
+          throwIfExportCancelled(signal)
         }
-      )
-      if (await stopOnRestriction(list?.meta?.restriction)) return
-      throwIfExportCancelled(signal)
-      if (list?.error || !Array.isArray(list?.data?.items)) {
-        throw new Error('Could not read the ChatGPT metadata page')
+        const offset = catchUp ? checkpoint.offset : page.items.length
+        const list: RecentResponse<RecentChatGptPage> | undefined = await chrome.tabs.sendMessage(
+          tabId,
+          { type: 'FETCH_RECENT_CHATGPT_PAGE', ...(manual ? { data: { offset } } : {}) }
+        )
+        if (await stopOnRestriction(list?.meta?.restriction)) return
+        throwIfExportCancelled(signal)
+        if (list?.error || !Array.isArray(list?.data?.items))
+          throw new Error('Could not read the ChatGPT metadata page')
+        const rows = list.data.items.slice(0, RECENT_CHATGPT_PAGE_SIZE)
+        page.hasMore = list.data.hasMore !== false || list.data.items.length > rows.length
+        if (recentDays && page.hasMore && !rows.length) throw new HistoryCheckError('empty')
+        page.items.push(...rows)
+        // Only a complete, ordered prefix can establish the lower time boundary.
+        if (
+          recentDays &&
+          (page.items.at(-1)?.updatedAt ?? Infinity) < cutoff &&
+          page.items.every(
+            (item, i) =>
+              Number.isFinite(item.updatedAt) &&
+              (!i || page.items[i - 1].updatedAt! >= item.updatedAt!)
+          )
+        )
+          break
       }
-      page = list.data
     }
-    const progress = await planPage(checkpoint, page, runStartedAt, catchUp)
+    const progress = await planPage(checkpoint, page, runStartedAt, catchUp, recentDays)
     const { eligible } = progress
     status.recentChatGpt = progress.status
     reporter.markPlatformStatus('chatgpt', 'ready')
 
     if (catchUp?.action === 'preview') return
     const cap = recentChatGptMaxPerRun(config.platforms.chatgpt)
-    const pacer = new ScheduledRequestPacer(config.requestDelayMs)
     // Keep only failed versions that are still eligible on this page. Give
     // untried versions priority, then revisit the oldest failed attempt first.
     const deferred = scheduleState.deferred ?? {}
@@ -231,7 +265,7 @@ export async function runRecentChatGptExport(
     for (const item of ready.slice(0, cap)) {
       if (budget.remaining === 0) break
       await pacer.waitForTurn(signal)
-      if (!(await readActiveRecentSettings(catchUp))) break
+      if (!(await readActiveRecentSettings(manual))) break
       throwIfExportCancelled(signal)
       if (!budget.tryClaim()) break
       status.recentChatGpt.pending -= 1
@@ -268,13 +302,13 @@ export async function runRecentChatGptExport(
         version === undefined ||
         !Number.isFinite(version) ||
         version < item.updatedAt ||
-        (!catchUp && version > runStartedAt)
+        (!manual && version > runStartedAt)
       ) {
         if (await stopAfterItemFailure('detail_incomplete', item.id, item.updatedAt)) break
         continue
       }
 
-      if (catchUp && version > Date.now()) {
+      if (manual && version > Date.now()) {
         status.recentChatGpt.pending += 1
         // The bounded inventory may have dropped this ID. The plan still retains it.
         if (checkpoint.pending[item.id] !== undefined)
@@ -283,8 +317,9 @@ export async function runRecentChatGptExport(
         continue
       }
 
-      const exportSettings = await readActiveRecentSettings(catchUp)
+      const exportSettings = await readActiveRecentSettings(manual)
       if (!exportSettings) break
+      throwIfExportCancelled(signal)
       const exportOptions = {
         ...buildScheduledExportOptions('markdown', exportSettings),
         safeShare: exportSettings.safeShare === true,

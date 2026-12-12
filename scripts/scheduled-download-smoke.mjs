@@ -220,6 +220,35 @@ async function checkRecentChatGpt(context, options, worker, destination) {
         throw new Error('Missing provider identity in Markdown')
     }
   }
+  // The same profile must reuse the receipt just written by history apply.
+  const range = options.getByLabel('ChatGPT activity window (days, including today)')
+  if ((await range.inputValue()) !== '3') throw new Error('Missing default date range')
+  await range.selectOption('5')
+  if (await options.getByRole('button', { name: 'Trigger Run Now' }).isEnabled())
+    throw new Error('An empty generic run is still available')
+  for (const changed of [false, true]) {
+    if (changed) version++
+    await fixturePage.reload()
+    const previous = await options.evaluate(
+      async () =>
+        (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus.runId
+    )
+    await options.getByRole('button', { name: 'Export recent ChatGPT chats now' }).click()
+    await waitForRun(previous)
+    const { settings, scheduledExportStatus } = await options.evaluate(async () =>
+      chrome.storage.local.get(['settings', 'scheduledExportStatus'])
+    )
+    const activity = scheduledExportStatus.recentChatGpt
+    if (
+      settings.scheduledExport.enabled ||
+      activity.recentDays !== 5 ||
+      activity.upToDate !== Number(!changed) ||
+      activity.downloaded !== Number(changed) ||
+      details !== (changed ? 4 : 3)
+    )
+      throw new Error('Unexpected manual activity receipt or scope')
+  }
+  console.log('Five-day export reused the saved receipt and downloaded only a changed version.')
   console.log(
     'ChatGPT history: preview read only metadata, manual download kept the visible branch.'
   )

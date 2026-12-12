@@ -180,7 +180,14 @@ beforeEach(() => {
       }
       if (url.pathname === '/backend-api/conversations') {
         listReads.push(url.search)
-        return listError || Response.json({ items, total: expectedTotal })
+        const offset = Number(url.searchParams.get('offset'))
+        return (
+          listError ||
+          Response.json({
+            items: items.length > 100 ? items.slice(offset, offset + 100) : items,
+            total: expectedTotal
+          })
+        )
       }
       if (url.pathname.startsWith('/backend-api/conversation/')) {
         const chatId = url.pathname.split('/').at(-1)!
@@ -568,6 +575,47 @@ it('uses the completed version across due slots and stages the same ID again whe
   expect(detailReads).toEqual([id(1), id(1)])
   expect(storage[recentChatGptVersionKey(id(1))]).toBe(changedAt)
   expect(downloadCalls[1].filename).not.toBe(downloadCalls[0].filename)
+})
+
+it('stages a three-day manual export across pages with the automatic schedule off', async () => {
+  const thirdDay = yesterday - 12 * hour
+  const outsideWindow = yesterday - 25 * hour
+  items = [
+    ...Array.from({ length: 100 }, (_, index) => mockListItem(index + 1, startedAt - index - 1)),
+    mockListItem(101, thirdDay),
+    mockListItem(102, outsideWindow)
+  ]
+  expectedTotal = items.length
+  schedule.enabled = false
+  schedule.platforms.chatgpt.enabled = false
+  schedule.platforms.gemini.enabled = true
+  for (const [index, item] of items.slice(0, 100).entries()) {
+    storage[recentChatGptVersionKey(id(index + 1))] = Date.parse(item.update_time!)
+  }
+  await startWorker()
+
+  const response = await new Promise(resolve =>
+    messageListener(
+      { type: 'RECENT_CHATGPT_EXPORT_RUN', data: { days: 3 } },
+      { id: 'recent-test', url: 'chrome-extension://recent-test/options.html' },
+      resolve
+    )
+  )
+  expect(response).toEqual({ data: true })
+  await vi.advanceTimersByTimeAsync(15_000)
+
+  expect(listReads).toEqual([
+    '?offset=0&limit=100&order=updated',
+    '?offset=100&limit=100&order=updated'
+  ])
+  expect(openedTabs).toHaveLength(1)
+  expect(detailReads).toEqual([id(101)])
+  expect(downloadCalls).toHaveLength(1)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    partialCoverage: false,
+    upToDate: 100,
+    pending: 0
+  })
 })
 
 it('consumes an empty slot and never reads ChatGPT from the manual scheduled button', async () => {
@@ -1233,4 +1281,102 @@ it('accepts a change during a paced manual apply and defers a detail ahead of th
   const done = await catchUp('apply', plan!.previewId)
   expect(done).toMatchObject({ downloaded: 1, failed: 0, pending: 0, endOfList: true })
   expect(storage[recentChatGptVersionKey(id(3))]).toBe(now + 60000)
+})
+
+async function exportDays(days: number, elapsed = 15000) {
+  const result = await new Promise(resolve =>
+    messageListener(
+      { type: 'RECENT_CHATGPT_EXPORT_RUN', data: { days } },
+      { id: 'recent-test', url: 'chrome-extension://recent-test/options.html' },
+      resolve
+    )
+  )
+  await vi.advanceTimersByTimeAsync(elapsed)
+  return result
+}
+
+it.each([0, 8, 1.5])(
+  'refuses an invalid activity range of %s days before any request',
+  async days => {
+    await startWorker()
+    expect(await exportDays(days)).toMatchObject({ error: expect.any(String) })
+    expect(openedTabs).toHaveLength(0)
+  }
+)
+
+it.each([null, [], { invalid: 1 }, { [id(1)]: -1 }])(
+  'rejects a corrupt inventory before a manual date scan (%j)',
+  async pending => {
+    schedule.enabled = false
+    Object.assign(storage, { 'chatgpt-history-progress-v1': { offset: 0, pending } })
+    await startWorker()
+    await exportDays(5)
+    expect(storage.scheduledExportStatus?.lastRunError ?? '').toMatch(/checkpoint/i)
+    expect(openedTabs).toHaveLength(0)
+    expect(listReads).toHaveLength(0)
+  }
+)
+
+it('preserves a history preview and old receipts across a five-day export and restart', async () => {
+  schedule.enabled = false
+  const now = new Date(startedAt)
+  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 4).getTime()
+  items = [mockListItem(1, startedAt - 1000), mockListItem(2, cutoff), mockListItem(3, cutoff - 1)]
+  storage['scheduledExport-chatgptRecentVersion-' + id(1)] = startedAt - 1000
+  await startWorker()
+  const plan = await catchUp('preview')
+  await exportDays(5)
+  expect(detailReads).toEqual([id(2)])
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    recentDays: 5,
+    upToDate: 1,
+    downloaded: 1,
+    pending: 0
+  })
+  expect(storage[RECENT_CHATGPT_SCHEDULE_KEY]).toBeUndefined()
+  await startWorker()
+  await exportDays(5)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    recentDays: 5,
+    upToDate: 2,
+    downloaded: 0
+  })
+  expect(detailReads).toEqual([id(2)])
+  await catchUp('apply', plan!.previewId)
+  expect(detailReads).toEqual([id(2), id(3)])
+  expect(downloadCalls).toHaveLength(2)
+  expect(schedule.enabled).toBe(false)
+})
+
+it('bounds manual activity to five pages and stops at the configured detail cap', async () => {
+  schedule.enabled = false
+  schedule.platforms.chatgpt.recentMaxPerRun = 1
+  items = Array.from({ length: 501 }, (_, i) => mockListItem(i + 1, startedAt - i - 1))
+  expectedTotal = 501
+  await startWorker()
+  await exportDays(7)
+  expect(listReads).toHaveLength(5)
+  expect(detailReads).toHaveLength(1)
+  expect(storage.scheduledExportStatus?.recentChatGpt).toMatchObject({
+    discovered: 500,
+    partialCoverage: true,
+    upToDate: 0,
+    downloaded: 1,
+    pending: 499
+  })
+})
+
+it('blocks a manual activity run when recent mode is off or the provider requested a wait', async () => {
+  schedule.enabled = false
+  schedule.platforms.chatgpt.recentChangedOnly = false
+  await startWorker()
+  await exportDays(1)
+  expect(storage.scheduledExportStatus?.lastRunError).toMatch(/Stage recently changed/)
+  schedule.platforms.chatgpt.recentChangedOnly = true
+  Object.assign(storage, {
+    [RECENT_CHATGPT_SCHEDULE_KEY]: { lastAttemptAt: 1, retryAfterUntil: startedAt + hour }
+  })
+  await exportDays(3)
+  expect(openedTabs).toHaveLength(0)
+  expect(storage.scheduledExportStatus?.recentChatGpt?.retryAfterUntil).toBe(startedAt + hour)
 })

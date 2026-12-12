@@ -3,11 +3,16 @@
  * breakdown and the Trigger / Stop / Clear actions.
  */
 
+import { useState } from 'react'
+import { RECENT_CHATGPT_MANUAL_MAX_DAYS } from '../../core/recent-chatgpt'
+import { sendBackgroundMessage } from '../../platform/background-messages'
 import { t, type Locale, type MessageKey } from '../../core/i18n'
 import type { ScheduledExportFailureReason, ScheduledExportStatus } from '../../core/types'
 import { COPY, PLATFORM_LABELS, SCHEDULED_FAILURE_LABEL_KEYS } from './options-constants'
 
 interface ScheduleStatusPanelProps {
+  recentChatGptEnabled: boolean
+  hasOtherProvider: boolean
   scheduleStatus: ScheduledExportStatus | null
   stoppingScheduledExport: boolean
   locale: Locale
@@ -18,6 +23,8 @@ interface ScheduleStatusPanelProps {
 }
 
 export function ScheduleStatusPanel({
+  recentChatGptEnabled,
+  hasOtherProvider,
   scheduleStatus,
   stoppingScheduledExport,
   locale,
@@ -26,10 +33,77 @@ export function ScheduleStatusPanel({
   stopScheduledExport,
   clearExportHistory
 }: ScheduleStatusPanelProps) {
+  const [startingRecent, setStartingRecent] = useState(false)
+  const onlyRecent = recentChatGptEnabled && !hasOtherProvider
+  const retryAfterUntil = scheduleStatus?.recentChatGpt?.retryAfterUntil
+  const recentDisabled =
+    startingRecent ||
+    scheduleStatus?.isRunning ||
+    (!!retryAfterUntil && retryAfterUntil > Date.now())
+  const [recentDays, setRecentDays] = useState(3)
+  const [recentRequest, setRecentRequest] = useState('')
+  const runRecent = async () => {
+    setStartingRecent(true)
+    setRecentRequest('')
+    try {
+      const result = await sendBackgroundMessage({
+        type: 'RECENT_CHATGPT_EXPORT_RUN',
+        data: { days: recentDays }
+      })
+      setRecentRequest(
+        result?.error ??
+          (result?.data
+            ? T('ChatGPT export requested. Check the run status below.')
+            : T('Could not start the recent ChatGPT export.'))
+      )
+    } catch {
+      setRecentRequest(T('Could not start the recent ChatGPT export.'))
+    } finally {
+      setStartingRecent(false)
+    }
+  }
   return (
     <div className="status-panel">
       <span className="section-label mb-2 block">{T('Background Task Status')}</span>
 
+      {recentChatGptEnabled && (
+        <div>
+          <p className="platform-hint">
+            {T(
+              'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.'
+            )}
+          </p>
+          <div className="status-actions">
+            <label>
+              {T('ChatGPT activity window (days, including today)')}{' '}
+              <select
+                className="schedule-control"
+                value={recentDays}
+                onChange={event => setRecentDays(Number(event.target.value))}
+                disabled={recentDisabled}
+              >
+                {Array.from(
+                  { length: RECENT_CHATGPT_MANUAL_MAX_DAYS },
+                  (_, index) => index + 1
+                ).map(days => (
+                  <option key={days} value={days}>
+                    {days}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn btn-outline btn-compact"
+              disabled={recentDisabled}
+              onClick={runRecent}
+            >
+              {T('Export recent ChatGPT chats now')}
+            </button>
+          </div>
+          {recentRequest && <p role="status">{recentRequest}</p>}
+        </div>
+      )}
       {scheduleStatus?.isRunning ? (
         <>
           <div className="status-running">
@@ -121,8 +195,14 @@ export function ScheduleStatusPanel({
         <button
           className="btn btn-outline btn-compact"
           onClick={triggerScheduledExport}
-          disabled={scheduleStatus?.isRunning}
-          title={T(COPY.runNowHint)}
+          disabled={onlyRecent || scheduleStatus?.isRunning}
+          title={
+            onlyRecent
+              ? T(
+                  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.'
+                )
+              : T(COPY.runNowHint)
+          }
         >
           {T('Trigger Run Now')}
         </button>

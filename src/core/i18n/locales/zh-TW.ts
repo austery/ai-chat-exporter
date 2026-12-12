@@ -359,6 +359,18 @@ export const options = {
     '已觸發限流：{0}。這些平台不會再啟動新的讀取；排隊中的對話會保留到下次執行。重試前請降低對話並行數或增加請求延遲。',
   'Error:': '錯誤：',
   'No background exports completed yet.': '尚未完成背景匯出。',
+  'ChatGPT activity window (days, including today)': 'ChatGPT 活動範圍（天數，含今天）',
+  'Export recent ChatGPT chats now': '立即匯出最近更新的 ChatGPT 對話',
+  'ChatGPT export requested. Check the run status below.':
+    '已提交 ChatGPT 匯出請求，請查看下方執行狀態。',
+  'Could not start the recent ChatGPT export.': '無法啟動最近更新的 ChatGPT 對話匯出。',
+  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.':
+    '立即觸發執行會略過近期 ChatGPT 對話。請用「立即匯出最近更新的 ChatGPT 對話」。',
+  'Last ChatGPT export window (days, including today) {0}':
+    '上次 ChatGPT 匯出範圍為最近 {0} 天（含今天）。',
+  '{0} with no known saved version, {1} already up to date.':
+    '{0} 筆沒有已知的儲存紀錄，{1} 筆已是最新版本。',
+  'The scan may not cover the full activity window.': '本次掃描可能未涵蓋整個活動時間範圍。',
   'Trigger Run Now': '立即觸發執行',
   'Clear Logs & History': '清除日誌與歷史',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':

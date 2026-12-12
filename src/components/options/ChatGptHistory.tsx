@@ -51,8 +51,30 @@ export function ChatGptHistory({
                 page.pending
               )}
             </p>
+            {!!page.recentDays && (
+              <p>
+                {t(
+                  'Last ChatGPT export window (days, including today) {0}',
+                  locale,
+                  page.recentDays
+                )}
+              </p>
+            )}
+            {(page.recentDays || page.mode === 'preview') && (
+              <p>
+                {t(
+                  '{0} with no known saved version, {1} already up to date.',
+                  locale,
+                  page.unknownVersions,
+                  page.upToDate
+                )}
+              </p>
+            )}
+            {!!page.recentDays && page.partialCoverage && (
+              <p>{t('The scan may not cover the full activity window.', locale)}</p>
+            )}
             {page.offset !== undefined && <p>{t('List offset {0}', locale, page.offset)}</p>}
-            {page.mode && page.stoppedAfterConsecutiveFailures && (
+            {(page.mode || page.recentDays) && page.stoppedAfterConsecutiveFailures && (
               <p>
                 {t(
                   'Stopped after {0} failed attempts in a row.',

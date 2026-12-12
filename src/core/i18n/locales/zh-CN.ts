@@ -360,6 +360,18 @@ export const options = {
     '已触发限流：{0}。这些平台不会再启动新的读取；排队中的对话会保留到下次运行。重试前请降低对话并发数或增大请求延迟。',
   'Error:': '错误：',
   'No background exports completed yet.': '尚未完成后台导出。',
+  'ChatGPT activity window (days, including today)': 'ChatGPT 活动范围（天数，含今天）',
+  'Export recent ChatGPT chats now': '立即导出最近更新的 ChatGPT 对话',
+  'ChatGPT export requested. Check the run status below.':
+    '已提交 ChatGPT 导出请求，请查看下方运行状态。',
+  'Could not start the recent ChatGPT export.': '无法启动最近更新的 ChatGPT 对话导出。',
+  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.':
+    '立即触发运行会跳过近期 ChatGPT 对话。请用“立即导出最近更新的 ChatGPT 对话”。',
+  'Last ChatGPT export window (days, including today) {0}':
+    '上次 ChatGPT 导出范围为最近 {0} 天（含今天）。',
+  '{0} with no known saved version, {1} already up to date.':
+    '{0} 条没有已知的保存记录，{1} 条已是最新版本。',
+  'The scan may not cover the full activity window.': '本次扫描可能未覆盖整个活动时间范围。',
   'Trigger Run Now': '立即触发运行',
   'Clear Logs & History': '清除日志与历史',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':
