@@ -235,3 +235,21 @@ restriction stops the batch. Look at the schedule status for chats left unchecke
 this mode does not search older pages or cover the gap between weekly runs.
 Changed versions are saved as separate Markdown files in
 `Downloads/AI Chat Exports/ChatGPT Recent/`.
+
+### Check earlier ChatGPT pages
+
+Expand **Scheduled Auto-Export** and use **ChatGPT history**. You can leave the schedule off. Stay in the same account throughout a check.
+
+1. Choose **Preview history page**. This reads up to 100 list entries at the saved offset. It saves the eligible IDs and activity times locally. It makes no detail request or download.
+2. Check the counts. Skipped entries include saved versions, duplicate rows and unusable records. Entries without activity times need separate review. Deferred entries await a request. A failed attempt stays outstanding until a matching or newer version downloads.
+3. Choose **Download previewed batch**. The extension checks only the planned IDs. It accepts a newer verified detail for the same ID. A detail that changes during a batch can still download if its verified activity time has arrived. A version ahead of the local clock stays deferred. Retry the batch after its activity time. It uses the recent download folder, current privacy settings, request limits and provider waits. A download counts only after browser confirmation. Check the importer's results separately.
+4. Repeat the batch after an interruption or limit. If a stopped worker still appears active, choose Stop before continuing. A permanently unavailable detail can block the page. Preview the same offset again to refresh the list. If another check replaced the status, preview the saved offset again. **Finish page** advances past a page with no work. The offset advances only when all planned versions have download records.
+5. Preview the next page. The last page resets the offset to zero. Entries can move during a scan. To revisit the first page after a gap warning, finish the remaining pages and preview again from offset zero. Clearing all history also resets standard export records.
+
+The oldest pending time covers up to 1,000 tracked IDs. The gap warning persists if a recent list page cannot cover the window, the window passes unresolved work, a check comes too late, or the tracking limit drops entries. Clearing all export history resets the warning and manual checkpoint. Separate downloaded-version records survive. A page boundary or the end of the list cannot prove full account coverage.
+
+### Keep private message references
+
+Enable **Include Metadata** and **Private message map** to add `message_map_v1` to ChatGPT and Gemini Markdown. Keep message timestamps on for UTC evidence. The map is off by default. Safe Share and page snapshots omit it.
+
+The value is base64-encoded JSON. It identifies exported messages by ordinal and role, distinguishes provider IDs from generated or derived IDs, and records available branch, time and attachment signals. Missing values stay unknown. A reference does not verify that media can be retrieved. The map preserves separate progress messages. It describes only the visible branch or marked selection. Keep the file private.

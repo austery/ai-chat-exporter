@@ -47,7 +47,7 @@ export interface ProviderParser {
   fetchAllConversations?: () => Promise<ConversationListItem[]>
 
   /** Bounded ChatGPT schedule capabilities with no provider fallback or retries. */
-  fetchRecentChatGptPage?: () => Promise<RecentChatGptPage>
+  fetchRecentChatGptPage?: (offset?: number) => Promise<RecentChatGptPage>
   fetchRecentChatGptDetail?: (id: string) => Promise<Conversation | null>
 
   /** Optional source/completeness metadata for the latest list fetch. */
