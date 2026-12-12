@@ -12,6 +12,8 @@ export const exportOptions = {
     '預覽只讀取一頁清單。下載沿用目前限額與匯出設定，排程保持不變。',
   'Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}':
     '發現 {0} · 已下載 {1} · 略過 {2} · 失敗 {3} · 待處理 {4}',
+  'This page may leave gaps. Review skipped entries and check for more pages.':
+    '本頁可能有遺漏。請檢查略過的記錄和後續頁面。',
   'List offset {0}': '清單起點 {0}',
   'Missing activity time for {0} entries.': '{0} 筆記錄缺少活動時間。',
   'Oldest pending activity {0} ({1} tracked)': '最早待處理時間為 {0}（共追蹤 {1} 筆）',

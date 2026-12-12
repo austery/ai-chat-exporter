@@ -175,17 +175,20 @@ async function checkRecentChatGpt(context, options, worker, destination) {
     settings.includeMessageMap = true
     await chrome.storage.local.set({ settings })
   })
+  await options.reload()
+  const expander = options.locator('.schedule-collapse-button')
+  if ((await expander.getAttribute('aria-expanded')) === 'false') await expander.click()
   for (const action of ['preview', 'apply']) {
     await fixturePage.reload()
-    const previous = await options.evaluate(async action => {
-      const { scheduledExportStatus: status } =
-        await chrome.storage.local.get('scheduledExportStatus')
-      const data =
-        action === 'preview' ? { action } : { action, previewId: status.recentChatGpt.previewId }
-      const result = await chrome.runtime.sendMessage({ type: 'CHATGPT_CATCH_UP', data })
-      if (!result?.data) throw new Error('Cannot start history check')
-      return status.runId
-    }, action)
+    const previous = await options.evaluate(
+      async () =>
+        (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus.runId
+    )
+    await options
+      .getByRole('button', {
+        name: action === 'preview' ? 'Preview history page' : 'Download previewed batch'
+      })
+      .click()
     await waitForRun(previous)
     const { page, enabled, rows } = await options.evaluate(async () => {
       const { settings, scheduledExportStatus } = await chrome.storage.local.get([
@@ -378,11 +381,16 @@ try {
   const third = await run('Revision three', false)
   if (third === second || !readFileSync(second, 'utf8').includes('Revision two'))
     throw new Error('Opt-out did not preserve previous file')
+  // The filename uses the worker's local day, which can precede the UTC date.
+  const localDay = await worker.evaluate(() =>
+    new Date('2026-10-22T00:30:00Z').toLocaleDateString('sv-SE')
+  )
   const files = readdirSync(path.dirname(second)).filter(name => name.endsWith('.md'))
   if (
     files.length !== 2 ||
     !path.basename(second).includes('repeat-synthetic-full-id') ||
-    !/2026-10-22T\d{6}[+-]\d{4}/.test(second)
+    !path.basename(second).includes(`-${localDay}T`) ||
+    !/T\d{6}[+-]\d{4}\.md$/.test(second)
   )
     throw new Error('Filename tokens or file count wrong')
   // The worker ships English only; a configured non-English locale must be

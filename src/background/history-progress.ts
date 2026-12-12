@@ -20,6 +20,7 @@ interface PagePlan {
   size: number
   hasMore: boolean
   missingActivity: number
+  partialCoverage: boolean
 }
 
 interface HistoryProgress {
@@ -84,6 +85,7 @@ export async function planPage(
       items: eligible,
       size: items.length,
       hasMore,
+      partialCoverage: counts.partialCoverage,
       missingActivity
     }
   }
@@ -91,24 +93,29 @@ export async function planPage(
     const done = version(id)
     if (typeof done === 'number' && done >= stamp) delete state.pending[id]
   }
-  if (!request) {
+  // Check the last recent window even if the next check is a manual preview.
+  // Older entries discovered only by paging were never in that window.
+  if (state.lastRecentAt !== undefined) {
     const cutoff = recentChatGptWindowStart(now)
+    const previousCutoff = recentChatGptWindowStart(state.lastRecentAt)
     state.windowGap ||=
-      (state.lastRecentAt !== undefined && state.lastRecentAt < cutoff) ||
-      Object.values(state.pending).some(stamp => stamp < cutoff)
-    state.lastRecentAt = now
+      state.lastRecentAt < cutoff ||
+      Object.values(state.pending).some(stamp => stamp >= previousCutoff && stamp < cutoff)
   }
+  if (!request) state.lastRecentAt = now
   for (const item of eligible)
     state.pending[item.id] = Math.max(state.pending[item.id] ?? 0, item.updatedAt)
   // A bounded local inventory keeps old unresolved work. A dropped entry is a gap.
   const pendingIds = Object.keys(state.pending)
   if (pendingIds.length > 1000) {
     state.windowGap = true
-    for (const id of pendingIds.slice(0, -1000)) delete state.pending[id]
+    pendingIds.sort((a, b) => state.pending[a] - state.pending[b])
+    for (const id of pendingIds.slice(1000)) delete state.pending[id]
   }
   const discovered = prior?.size ?? items.length
   const status: RecentChatGptRunStatus = {
     ...counts,
+    partialCoverage: prior?.partialCoverage ?? counts.partialCoverage,
     checkedAt: now,
     pending: eligible.length,
     discovered,

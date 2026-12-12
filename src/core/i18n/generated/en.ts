@@ -7,6 +7,7 @@ export const KEYS: readonly string[] = [
   "ChatGPT history",
   "Preview reads one list page. Download uses the current limits and settings. Scheduling stays unchanged.",
   "Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}",
+  "This page may leave gaps. Review skipped entries and check for more pages.",
   "List offset {0}",
   "Missing activity time for {0} entries.",
   "Oldest pending activity {0} ({1} tracked)",
@@ -560,6 +561,7 @@ export const KEYS: readonly string[] = [
 
 /** English copy by key index; '' means the copy equals the key. */
 export const VALUES: readonly string[] = [
+  "",
   "",
   "",
   "",

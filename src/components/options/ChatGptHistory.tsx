@@ -48,6 +48,14 @@ export function ChatGptHistory({
               )}
             </p>
             {page.offset !== undefined && <p>{t('List offset {0}', locale, page.offset)}</p>}
+            {page.mode && page.partialCoverage && (
+              <p>
+                {t(
+                  'This page may leave gaps. Review skipped entries and check for more pages.',
+                  locale
+                )}
+              </p>
+            )}
             {!!page.missingActivity && (
               <p>{t('Missing activity time for {0} entries.', locale, page.missingActivity)}</p>
             )}

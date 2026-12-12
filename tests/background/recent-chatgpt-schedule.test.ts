@@ -1048,3 +1048,31 @@ it('keeps the catch-up checkpoint on a restricted list and honors the shared bud
   expect(run).toMatchObject({ pending: 1, downloaded: 1, offset: 0 })
   expect(detailReads).toEqual([id(1)])
 })
+
+it('preserves incomplete coverage when applying the eligible subset of a final page', async () => {
+  schedule.enabled = false
+  items = [mockListItem(1, startedAt - 1), mockListItem(2)]
+  await startWorker()
+  const plan = await catchUp('preview')
+  expect(plan).toMatchObject({ partialCoverage: true, hasMore: false, missingActivity: 1 })
+  const result = await catchUp('apply', plan!.previewId)
+  expect(result).toMatchObject({
+    partialCoverage: true,
+    endOfList: true,
+    missingActivity: 1,
+    downloaded: 1,
+    skipped: 1
+  })
+})
+
+it('flags a list gap when an outstanding version expires during manual recovery', async () => {
+  items = [mockListItem(1, startedAt - 1), mockListItem(2, yesterday)]
+  schedule.platforms.chatgpt.recentMaxPerRun = 1
+  await startWorker()
+  await wake(2000)
+  schedule.enabled = false
+  vi.setSystemTime(startedAt + 4 * 24 * hour)
+  items = []
+  const page = await catchUp('preview')
+  expect(page).toMatchObject({ windowGap: true, oldestPendingAt: yesterday })
+})

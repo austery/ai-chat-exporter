@@ -12,6 +12,8 @@ export const exportOptions = {
     '预览只读取一页列表。下载沿用当前限额和导出设置，定时任务保持不变。',
   'Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}':
     '发现 {0} · 已下载 {1} · 跳过 {2} · 失败 {3} · 待处理 {4}',
+  'This page may leave gaps. Review skipped entries and check for more pages.':
+    '本页可能有遗漏。请检查跳过的记录和后续页面。',
   'List offset {0}': '列表起点 {0}',
   'Missing activity time for {0} entries.': '{0} 条记录缺少活动时间。',
   'Oldest pending activity {0} ({1} tracked)': '最早待处理时间为 {0}（共跟踪 {1} 条）',
