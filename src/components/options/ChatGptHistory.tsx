@@ -4,6 +4,7 @@ import type { ScheduledExportStatus } from '../../core/types'
 import type { CatchUpRequest } from '../../core/recent-chatgpt'
 import { sendBackgroundMessage } from '../../platform/background-messages'
 
+/** Show the last page, outstanding activity and explicit manual recovery controls. */
 export function ChatGptHistory({
   status,
   locale

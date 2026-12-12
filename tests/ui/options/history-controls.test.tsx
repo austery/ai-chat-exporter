@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { fireEvent, render, cleanup } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ContentCard } from '../../../src/components/options/ContentCard'
+import { PlatformScheduleLedger } from '../../../src/components/options/PlatformScheduleLedger'
+import { ChatGptHistory } from '../../../src/components/options/ChatGptHistory'
+import { getDefaultScheduledExportSettings } from '../../../src/core/scheduled-export'
+import { DEFAULT_SETTINGS, type ScheduledExportStatus } from '../../../src/core/types'
+
+vi.hoisted(() => {
+  vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '1.0' }) } })
+})
+afterEach(cleanup)
+
+it('requires explicit opt-in for private message metadata', () => {
+  const update = vi.fn()
+  const view = render(
+    <ContentCard settings={DEFAULT_SETTINGS} T={key => key} updateSetting={update} />
+  )
+  const toggle = view.getByRole('switch', { name: 'Private message map' })
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(toggle)
+  expect(update).toHaveBeenCalledWith('includeMessageMap', true)
+})
+
+it('separates manual page coverage from the recent activity window', () => {
+  const schedule = getDefaultScheduledExportSettings()
+  schedule.enabled = true
+  Object.assign(schedule.platforms.chatgpt, { enabled: true, recentChangedOnly: true })
+  function panels(mode?: 'preview' | 'apply') {
+    const status: ScheduledExportStatus = {
+      lastRunExported: 0,
+      lastRunFailed: 0,
+      isRunning: false,
+      recentChatGpt: {
+        mode,
+        previewId: mode ? 'plan' : undefined,
+        checkedAt: 1,
+        pending: 1,
+        discovered: 1,
+        partialCoverage: true,
+        unknownVersions: 1,
+        upToDate: 0
+      }
+    }
+    return (
+      <>
+        <PlatformScheduleLedger
+          scheduleSettings={schedule}
+          scheduleStatus={status}
+          nextRunAt={{}}
+          locale="en"
+          T={key => key}
+          saveScheduleSettings={vi.fn()}
+        />
+        <ChatGptHistory status={status} locale="en" />
+      </>
+    )
+  }
+  const view = render(panels())
+  expect(view.getByText(/first list page may not cover/)).toBeTruthy()
+  for (const mode of ['preview', 'apply'] as const) {
+    view.rerender(panels(mode))
+    expect(view.queryByText(/first list page may not cover/)).toBeNull()
+    expect(view.getByText(/This page may leave gaps/)).toBeTruthy()
+    expect(view.getByRole('button', { name: 'Download previewed batch' })).toBeTruthy()
+  }
+})

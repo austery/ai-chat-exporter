@@ -82,6 +82,7 @@ export async function runRecentChatGptExport(
   catchUp?: CatchUpRequest
 ): Promise<void> {
   const { status } = reporter
+  const previousPage = status.recentChatGpt
   status.recentChatGpt = { checkedAt: runStartedAt, pending: 0, unknownVersions: 0, upToDate: 0 }
   let tabId: number | undefined
   const scheduleState: RecentChatGptScheduleState = { lastAttemptAt: runStartedAt }
@@ -219,7 +220,8 @@ export async function runRecentChatGptExport(
       return true
     }
 
-    for (const item of eligible.slice(0, cap)) {
+    const ready = eligible.filter(item => item.updatedAt <= runStartedAt)
+    for (const item of ready.slice(0, cap)) {
       if (budget.remaining === 0) break
       await pacer.waitForTurn(signal)
       if (!(await readActiveRecentSettings(catchUp))) break
@@ -349,6 +351,14 @@ export async function runRecentChatGptExport(
       status.lastRunError = 'The recent ChatGPT check could not finish.'
     }
   } finally {
+    // A blocked check has no new page. Keep the previous page and its resume
+    // token separate from the current run's failure and retry status.
+    if (status.recentChatGpt.discovered === undefined && previousPage?.discovered !== undefined) {
+      status.recentChatGpt = {
+        ...previousPage,
+        retryAfterUntil: status.recentChatGpt.retryAfterUntil
+      }
+    }
     if (tabId !== undefined) {
       await chrome.tabs.remove(tabId).catch(() => undefined)
       if (runId) await releaseScheduledRunResource(runId, 'tabIds', tabId)

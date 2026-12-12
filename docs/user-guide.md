@@ -242,9 +242,9 @@ Expand **Scheduled Auto-Export** and use **ChatGPT history**. You can leave the 
 
 1. Choose **Preview history page**. This reads up to 100 list entries at the saved offset. It saves the eligible IDs and activity times locally. It makes no detail request or download.
 2. Check the counts. Skipped entries include saved versions, duplicate rows and unusable records. Entries without activity times need separate review. Deferred entries await a request. A failed attempt stays outstanding until a matching or newer version downloads.
-3. Choose **Download previewed batch**. The extension checks only the planned IDs. It accepts a newer verified detail for the same ID. It uses the recent download folder, current privacy settings, request limits and provider waits. A download counts only after browser confirmation. Check the importer's results separately.
+3. Choose **Download previewed batch**. The extension checks only the planned IDs. It accepts a newer verified detail for the same ID. A planned version ahead of the local clock stays deferred. Retry the batch after its activity time. It uses the recent download folder, current privacy settings, request limits and provider waits. A download counts only after browser confirmation. Check the importer's results separately.
 4. Repeat the batch after an interruption or limit. If another check replaced the status, preview the saved offset again. **Finish page** advances past a page with no work. The offset advances only when all planned versions have download records.
-5. Preview the next page. The last page resets the offset to zero. Entries can move during a scan. Recheck earlier pages after a long break or a gap warning.
+5. Preview the next page. The last page resets the offset to zero. Entries can move during a scan. To revisit the first page after a gap warning, finish the remaining pages and preview again from offset zero. Clearing all history also resets standard export records.
 
 The oldest pending time covers up to 1,000 tracked IDs. The gap warning persists if the recent window passes unresolved work, a check comes too late, or the tracking limit drops entries. Clearing all export history resets the warning and manual checkpoint. Separate downloaded-version records survive. A page boundary or the end of the list cannot prove full account coverage.
 

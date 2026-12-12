@@ -1076,3 +1076,46 @@ it('flags a list gap when an outstanding version expires during manual recovery'
   const page = await catchUp('preview')
   expect(page).toMatchObject({ windowGap: true, oldestPendingAt: yesterday })
 })
+
+it('holds a version from after preview start until the clock catches up and the download completes', async () => {
+  schedule.enabled = false
+  items = [mockListItem(1, startedAt + 60000), mockListItem(2, startedAt - 1)]
+  expectedTotal = 3
+  await startWorker()
+  const plan = await catchUp('preview')
+  expect(plan).toMatchObject({ pending: 2, skipped: 0, offset: 0 })
+  const first = await catchUp('apply', plan!.previewId)
+  expect(first).toMatchObject({ pending: 1, downloaded: 1, offset: 0, previewId: plan!.previewId })
+  expect(detailReads).toEqual([id(2)])
+  vi.advanceTimersByTime(60000)
+  await startWorker()
+  const next = await catchUp('apply', first!.previewId)
+  expect(next).toMatchObject({ offset: 2, pending: 0, downloaded: 1 })
+  expect(detailReads).toEqual([id(2), id(1)])
+})
+
+it('keeps the last preview, oldest pending time and gap visible across a restricted list check', async () => {
+  items = [mockListItem(1, startedAt - 1)]
+  await startWorker()
+  await wake(2000)
+  schedule.enabled = false
+  vi.setSystemTime(startedAt + 4 * 24 * hour)
+  items = [mockListItem(2, yesterday)]
+  const page = await catchUp('preview')
+  expect(page!.previewId).toBeTruthy()
+  listError = new Response(null, { status: 429, headers: { 'Retry-After': '7200' } })
+  for (let i = 0; i < 2; i++) {
+    const paused = await catchUp('preview')
+    expect(paused).toMatchObject({
+      windowGap: true,
+      oldestPendingAt: yesterday,
+      discovered: 1,
+      previewId: page!.previewId
+    })
+    expect(paused!.retryAfterUntil).toBeGreaterThan(Date.now())
+  }
+  vi.advanceTimersByTime(7200000)
+  const done = await catchUp('apply', page!.previewId)
+  expect(done!.downloaded).toBe(1)
+  expect(listReads).toHaveLength(3)
+})

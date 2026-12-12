@@ -2,7 +2,7 @@ import {
   RECENT_CHATGPT_PAGE_SIZE,
   isRecentChatGptId,
   recentChatGptVersionKey,
-  recentChatGptWindowStart,
+  updateRecentInventory,
   selectRecentChatGptCandidates,
   type RecentChatGptPage,
   type RecentChatGptRunStatus,
@@ -31,6 +31,7 @@ interface HistoryProgress {
   windowGap?: boolean
 }
 
+/** Read the checkpoint and reject an apply request without a matching preview. */
 export async function loadProgress(request?: CatchUpRequest) {
   const stored =
     await chrome.storage.local.get<Record<string, HistoryProgress>>(HISTORY_PROGRESS_KEY)
@@ -50,7 +51,7 @@ export async function loadProgress(request?: CatchUpRequest) {
   return state
 }
 
-/** The checkpoint never contains titles, URLs, raw provider responses or message text. */
+/** Plan one page and persist only IDs, timestamps, offsets and coverage data. */
 export async function planPage(
   state: HistoryProgress,
   page: RecentChatGptPage,
@@ -89,29 +90,10 @@ export async function planPage(
       missingActivity
     }
   }
-  for (const [id, stamp] of Object.entries(state.pending)) {
-    const done = version(id)
-    if (typeof done === 'number' && done >= stamp) delete state.pending[id]
-  }
-  // Check the last recent window even if the next check is a manual preview.
-  // Older entries discovered only by paging were never in that window.
-  if (state.lastRecentAt !== undefined) {
-    const cutoff = recentChatGptWindowStart(now)
-    const previousCutoff = recentChatGptWindowStart(state.lastRecentAt)
-    state.windowGap ||=
-      state.lastRecentAt < cutoff ||
-      Object.values(state.pending).some(stamp => stamp >= previousCutoff && stamp < cutoff)
-  }
+  const inventory = updateRecentInventory(state.pending, state.lastRecentAt, now, eligible, version)
+  state.pending = inventory.pending
+  state.windowGap ||= inventory.windowGap
   if (!request) state.lastRecentAt = now
-  for (const item of eligible)
-    state.pending[item.id] = Math.max(state.pending[item.id] ?? 0, item.updatedAt)
-  // A bounded local inventory keeps old unresolved work. A dropped entry is a gap.
-  const pendingIds = Object.keys(state.pending)
-  if (pendingIds.length > 1000) {
-    state.windowGap = true
-    pendingIds.sort((a, b) => state.pending[a] - state.pending[b])
-    for (const id of pendingIds.slice(1000)) delete state.pending[id]
-  }
   const discovered = prior?.size ?? items.length
   const status: RecentChatGptRunStatus = {
     ...counts,
