@@ -331,6 +331,61 @@ describe('Options page layout isolation', () => {
       expect(screen.queryByText(/^Next run: /)).toBeNull()
     })
 
+    it('keeps manual days and receipt counts visible with schedules off and explains an empty run', async () => {
+      const schedule = scheduleWith({ enabled: false }, { enabled: true, recentChangedOnly: true })
+      for (const [name, platform] of Object.entries(schedule.platforms))
+        platform.enabled = name === 'chatgpt'
+      await renderOptions(
+        { scheduledExport: schedule },
+        {
+          scheduledExportStatus: {
+            isRunning: false,
+            recentChatGpt: {
+              recentDays: 5,
+              discovered: 10,
+              checkedAt: Date.now(),
+              pending: 0,
+              unknownVersions: 2,
+              upToDate: 6,
+              skipped: 6,
+              downloaded: 4
+            }
+          }
+        }
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Expand' }))
+      const days = await screen.findByLabelText(/ChatGPT activity window/)
+      expect(days).toHaveProperty('value', '3')
+      expect((days as HTMLSelectElement).options).toHaveLength(7)
+      expect(screen.getByText(/6 already up to date/)).toBeTruthy()
+      expect(screen.getByText(/Last ChatGPT export window/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Trigger Run Now' })).toHaveProperty(
+        'disabled',
+        true
+      )
+      expect(screen.getByText(/Trigger Run Now skips/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Preview history page' })).toBeTruthy()
+      fireEvent.change(days, { target: { value: '5' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Export recent ChatGPT chats now' }))
+      await screen.findByText(/ChatGPT export requested/)
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+        type: 'RECENT_CHATGPT_EXPORT_RUN',
+        data: { days: 5 }
+      })
+      expect(patches).toEqual([])
+    })
+
+    it('leaves Trigger Run Now available for another enabled provider', async () => {
+      const schedule = scheduleWith({ enabled: false }, { enabled: true, recentChangedOnly: true })
+      schedule.platforms.gemini.enabled = true
+      await renderOptions({ scheduledExport: schedule })
+      fireEvent.click(screen.getByRole('button', { name: 'Expand' }))
+      const trigger = screen.getByRole('button', { name: 'Trigger Run Now' })
+      expect(trigger).toHaveProperty('disabled', false)
+      fireEvent.click(trigger)
+      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: 'SCHEDULED_EXPORT_RUN' })
+    })
+
     it('can opt in before enabling the schedules', async () => {
       await renderOptions({
         scheduledExport: scheduleWith({ enabled: false }, { enabled: false })
@@ -415,7 +470,7 @@ describe('Options page layout isolation', () => {
         }
       )
       await screen.findByText('Stopped after 3 failed attempts in a row.')
-      expect(screen.getByText(/97 not attempted/)).toBeTruthy()
+      expect(screen.getByText(/97 not attempted on this page/)).toBeTruthy()
     })
 
     it('turns recent mode off and pauses ChatGPT in one settings patch', async () => {

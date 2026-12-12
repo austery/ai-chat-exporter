@@ -3,6 +3,7 @@
  * ledger holds the detail and the status panel reports the background task.
  */
 
+import { ChatGptHistory } from './ChatGptHistory'
 import { Toggle } from '../Toggle'
 import type { Locale, MessageKey } from '../../core/i18n'
 import type {
@@ -116,8 +117,13 @@ export function ScheduleCard({
             )}
           </div>
 
+          <ChatGptHistory status={scheduleStatus} locale={locale} />
+
           {/* Scheduled Export Status and History panel */}
           <ScheduleStatusPanel
+            hasOtherProvider={Object.entries(scheduleSettings.platforms).some(
+              ([name, config]) => name !== 'chatgpt' && config.enabled
+            )}
             recentChatGptEnabled={scheduleSettings.platforms.chatgpt.recentChangedOnly === true}
             scheduleStatus={scheduleStatus}
             stoppingScheduledExport={stoppingScheduledExport}

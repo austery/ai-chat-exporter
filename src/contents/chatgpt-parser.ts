@@ -411,13 +411,13 @@ export class ChatGPTParser implements ProviderParser {
     return conversations
   }
 
-  /** Fetch one metadata page without falling back to the sidebar. */
+  /** Fetch one API page at the manual offset or page zero for a scheduled check. */
   async fetchRecentChatGptPage(offset = 0): Promise<RecentChatGptPage> {
     const token = await this.getAccessToken(true)
     const response = await this.fetchConversationPage(offset, RECENT_CHATGPT_PAGE_SIZE, token, true)
     this.checkRecentResponse(response)
     const data = await response.json()
-    const items = data.items ?? data.conversations
+    const items = data?.items ?? data?.conversations
     if (!Array.isArray(items)) throw new Error('ChatGPT returned an invalid metadata page')
     const hasMore =
       data.has_more === true ||
@@ -428,9 +428,11 @@ export class ChatGPTParser implements ProviderParser {
         items.length === RECENT_CHATGPT_PAGE_SIZE)
     return {
       items: items.slice(0, RECENT_CHATGPT_PAGE_SIZE).map(item => {
-        const entry = this.toConversationListItem(item)
-        if (entry.updatedAt !== undefined) entry.updatedAt = Math.trunc(entry.updatedAt)
-        return entry
+        const id = isRecentChatGptId(item?.id) ? item.id : undefined
+        const updatedAt = chatGptTimestamp(item?.update_time)
+        return id
+          ? { id, updatedAt: updatedAt === undefined ? undefined : Math.trunc(updatedAt) }
+          : {}
       }),
       hasMore
     }
@@ -639,6 +641,7 @@ export class ChatGPTParser implements ProviderParser {
                 )
                 messages.push({
                   id: msg.id || generateId(),
+                  idOrigin: msg.id ? 'provider' : 'generated',
                   role: role as ChatMessage['role'],
                   content: content.trim(),
                   attachments: partAttachments.length ? partAttachments : undefined,
@@ -699,6 +702,7 @@ export class ChatGPTParser implements ProviderParser {
               )
               messages.push({
                 id: msg.id || generateId(),
+                idOrigin: msg.id ? 'provider' : 'generated',
                 role: role as ChatMessage['role'],
                 content: content.trim(),
                 attachments: partAttachments.length ? partAttachments : undefined,
@@ -723,14 +727,20 @@ export class ChatGPTParser implements ProviderParser {
       return syncSourceCompleteness({
         schemaVersion: 2,
         activeBranchId: typeof data.current_node === 'string' ? data.current_node : undefined,
-        events: extractChatGptEvents(
-          data.mapping
-            ? resolveChatGptActiveBranch(data.mapping, data.current_node).nodes
-            : (data.messages || []).map((message: ChatGptPayloadMessage): ChatGptPayloadNode => ({
-                message
-              }))
-        ),
-        traceCoverage: 'provider-exposed',
+        ...(recent
+          ? {}
+          : {
+              events: extractChatGptEvents(
+                data.mapping
+                  ? resolveChatGptActiveBranch(data.mapping, data.current_node).nodes
+                  : (data.messages || []).map(
+                      (message: ChatGptPayloadMessage): ChatGptPayloadNode => ({
+                        message
+                      })
+                    )
+              ),
+              traceCoverage: 'provider-exposed' as const
+            }),
         id: detailId || id,
         ...(updatedAt !== undefined ? { providerUpdatedAt: Math.trunc(updatedAt) } : {}),
         title: data.title || this.getConversationTitle(),

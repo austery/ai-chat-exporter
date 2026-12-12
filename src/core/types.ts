@@ -31,6 +31,8 @@ export interface ChatMessage {
   progressGroupId?: string
   citationSpans?: { start: number; end: number; referenceIndexes: number[] }[]
   referenceDiagnostics?: { code: 'unresolved_provider_reference'; marker: string }[]
+  /** Only an explicit provider origin permits export of the ID as stable evidence. */
+  idOrigin?: 'provider' | 'generated' | 'derived'
   /** Unique identifier for the message */
   id: string
   /** Role of the message sender */
@@ -249,6 +251,8 @@ export interface ExportOptions {
   format: ExportFormat
   /** Whether to include metadata (title, timestamp, etc.) */
   includeMetadata: boolean
+  /** Add private message provenance to Markdown only after explicit opt-in. */
+  includeMessageMap?: boolean
   /** Whether to preserve code blocks */
   includeCodeBlocks: boolean
   /** Whether to include images */
@@ -378,6 +382,8 @@ export interface ExtensionSettings {
   defaultFormat: ExportFormat
   /** Whether to include metadata by default */
   includeMetadata: boolean
+  /** Add private message provenance to Markdown only after explicit opt-in. */
+  includeMessageMap?: boolean
   /** Whether to include code blocks by default */
   includeCodeBlocks: boolean
   /** Whether to include images by default */
@@ -447,6 +453,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   includeRawPayload: false,
   safeShare: false,
   defaultFormat: 'markdown',
+  includeMessageMap: false,
   includeMetadata: true,
   includeCodeBlocks: true,
   includeImages: true,

@@ -12,6 +12,7 @@ import { COPY, PLATFORM_LABELS, SCHEDULED_FAILURE_LABEL_KEYS } from './options-c
 
 interface ScheduleStatusPanelProps {
   recentChatGptEnabled: boolean
+  hasOtherProvider: boolean
   scheduleStatus: ScheduledExportStatus | null
   stoppingScheduledExport: boolean
   locale: Locale
@@ -23,6 +24,7 @@ interface ScheduleStatusPanelProps {
 
 export function ScheduleStatusPanel({
   recentChatGptEnabled,
+  hasOtherProvider,
   scheduleStatus,
   stoppingScheduledExport,
   locale,
@@ -31,9 +33,15 @@ export function ScheduleStatusPanel({
   stopScheduledExport,
   clearExportHistory
 }: ScheduleStatusPanelProps) {
+  const [startingRecent, setStartingRecent] = useState(false)
+  const onlyRecent = recentChatGptEnabled && !hasOtherProvider
+  const retryAfterUntil = scheduleStatus?.recentChatGpt?.retryAfterUntil
+  const recentDisabled =
+    startingRecent ||
+    scheduleStatus?.isRunning ||
+    (!!retryAfterUntil && retryAfterUntil > Date.now())
   const [recentDays, setRecentDays] = useState(3)
   const [recentRequest, setRecentRequest] = useState('')
-  const [startingRecent, setStartingRecent] = useState(false)
   const runRecent = async () => {
     setStartingRecent(true)
     setRecentRequest('')
@@ -60,6 +68,11 @@ export function ScheduleStatusPanel({
 
       {recentChatGptEnabled && (
         <div>
+          <p className="platform-hint">
+            {T(
+              'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.'
+            )}
+          </p>
           <div className="status-actions">
             <label>
               {T('ChatGPT activity window (days, including today)')}{' '}
@@ -67,7 +80,7 @@ export function ScheduleStatusPanel({
                 className="schedule-control"
                 value={recentDays}
                 onChange={event => setRecentDays(Number(event.target.value))}
-                disabled={startingRecent || scheduleStatus?.isRunning}
+                disabled={recentDisabled}
               >
                 {Array.from(
                   { length: RECENT_CHATGPT_MANUAL_MAX_DAYS },
@@ -82,7 +95,7 @@ export function ScheduleStatusPanel({
             <button
               type="button"
               className="btn btn-outline btn-compact"
-              disabled={startingRecent || scheduleStatus?.isRunning}
+              disabled={recentDisabled}
               onClick={runRecent}
             >
               {T('Export recent ChatGPT chats now')}
@@ -182,8 +195,14 @@ export function ScheduleStatusPanel({
         <button
           className="btn btn-outline btn-compact"
           onClick={triggerScheduledExport}
-          disabled={scheduleStatus?.isRunning}
-          title={T(COPY.runNowHint)}
+          disabled={onlyRecent || scheduleStatus?.isRunning}
+          title={
+            onlyRecent
+              ? T(
+                  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.'
+                )
+              : T(COPY.runNowHint)
+          }
         >
           {T('Trigger Run Now')}
         </button>

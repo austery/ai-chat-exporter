@@ -1,4 +1,4 @@
-import type { ConversationListItem, PlatformScheduleConfig } from './types'
+import type { PlatformScheduleConfig } from './types'
 
 export const RECENT_CHATGPT_SCHEDULE_KEY = 'scheduledExport-chatgptRecentSchedule'
 export const RECENT_CHATGPT_STAGING_FOLDER = 'AI Chat Exports/ChatGPT Recent'
@@ -30,7 +30,25 @@ export interface RecentChatGptScheduleState {
   deferred?: Record<string, { version: number; attemptedAt: number }>
 }
 
+export type CatchUpRequest = { action: 'preview' } | { action: 'apply'; previewId: string }
+
+export type ManualChatGptRequest = CatchUpRequest | { action: 'recent'; days: number }
+
 export interface RecentChatGptRunStatus {
+  recentDays?: number
+  mode?: 'preview' | 'apply'
+  offset?: number
+  previewId?: string
+  hasMore?: boolean
+  endOfList?: boolean
+  windowGap?: boolean
+  oldestPendingAt?: number
+  outstanding?: number
+  discovered?: number
+  skipped?: number
+  missingActivity?: number
+  downloaded?: number
+  failed?: number
   checkedAt: number
   partialCoverage?: boolean
   retryAfterUntil?: number
@@ -42,51 +60,37 @@ export interface RecentChatGptRunStatus {
 
 export const recentChatGptVersionKey = (id: string) => `scheduledExport-chatgptRecentVersion-${id}`
 
-const torontoDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Toronto',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-})
-const torontoOffset = new Intl.DateTimeFormat('en', {
-  timeZone: 'America/Toronto',
-  timeZoneName: 'longOffset'
-})
-
-/** Resolve calendar midnight, including on days when Toronto changes offset. */
+/** Use the same local calendar as the scheduled-export clock. */
 export function recentChatGptWindowStart(runStartedAt: number, days = 2): number {
-  const parts = torontoDate.formatToParts(runStartedAt)
-  const datePart = (type: 'year' | 'month' | 'day') =>
-    Number(parts.find(part => part.type === type)?.value)
-  const windowDateUtc = new Date(
-    Date.UTC(datePart('year'), datePart('month') - 1, datePart('day') - (days - 1))
-  )
-  // Toronto's offset at UTC midnight still applies at local midnight. Its clock changes later.
-  const offset = torontoOffset
-    .formatToParts(windowDateUtc)
-    .find(part => part.type === 'timeZoneName')
-  return Date.parse(`${windowDateUtc.toISOString().slice(0, 10)}T00:00:00${offset!.value.slice(3)}`)
+  const date = new Date(runStartedAt)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - (days - 1)).getTime()
 }
 
 export function isRecentChatGptId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
 }
 
-type DatedItem = ConversationListItem & { updatedAt: number }
+export interface RecentChatGptListItem {
+  id?: string
+  updatedAt?: number
+}
 
-function hasActivityTime(item: ConversationListItem): item is DatedItem {
-  return Number.isFinite(item.updatedAt)
+type DatedItem = Required<RecentChatGptListItem>
+
+function hasActivityTime(item: RecentChatGptListItem): item is DatedItem {
+  return isRecentChatGptId(item.id) && Number.isFinite(item.updatedAt)
 }
 
 export function selectRecentChatGptCandidates(
-  items: ConversationListItem[],
+  items: RecentChatGptListItem[],
   hasMore: boolean,
   runStartedAt: number,
   completedVersion: (id: string) => unknown,
+  allHistory = false,
   days = 2
 ) {
-  const cutoff = recentChatGptWindowStart(runStartedAt, days)
-  const dated = items.filter(item => isRecentChatGptId(item.id)).filter(hasActivityTime)
+  const cutoff = allHistory ? 0 : recentChatGptWindowStart(runStartedAt, days)
+  const dated = items.filter(hasActivityTime)
   const ordered = dated.every(
     (item, index) => index === 0 || dated[index - 1].updatedAt >= item.updatedAt
   )
@@ -96,10 +100,13 @@ export function selectRecentChatGptCandidates(
     (hasMore && (!dated.length || dated[dated.length - 1].updatedAt >= cutoff))
   const byId = new Map<string, DatedItem>()
   for (const item of dated) {
-    if (item.updatedAt < cutoff || item.updatedAt > runStartedAt) {
+    // A manual page must keep versions that arrived while the tab loaded.
+    // Apply defers them until their provider time is within the next run.
+    if (item.updatedAt < cutoff || (!allHistory && item.updatedAt > runStartedAt)) {
       continue
     }
-    if ((byId.get(item.id)?.updatedAt ?? 0) < item.updatedAt) byId.set(item.id, item)
+    if ((byId.get(item.id)?.updatedAt ?? 0) < item.updatedAt)
+      byId.set(item.id, { id: item.id, updatedAt: item.updatedAt })
   }
 
   let unknownVersions = 0
@@ -121,8 +128,42 @@ export function selectRecentChatGptCandidates(
   return { eligible, partialCoverage, unknownVersions, upToDate }
 }
 
+/** Reconcile known downloads and keep the oldest outstanding activity across checks. */
+export function updateRecentInventory(
+  previous: Record<string, number>,
+  lastRecentAt: number | undefined,
+  now: number,
+  eligible: DatedItem[],
+  version: (id: string) => unknown
+) {
+  const pending = { ...previous }
+  let windowGap = false
+  for (const [id, stamp] of Object.entries(pending)) {
+    const done = version(id)
+    if (typeof done === 'number' && done >= stamp) delete pending[id]
+  }
+  // Check the last recent window even if the next check is a manual preview.
+  // Older entries discovered only by paging were never in that window.
+  if (lastRecentAt !== undefined) {
+    const cutoff = recentChatGptWindowStart(now)
+    const previousCutoff = recentChatGptWindowStart(lastRecentAt)
+    windowGap ||=
+      lastRecentAt < cutoff ||
+      Object.values(pending).some(stamp => stamp >= previousCutoff && stamp < cutoff)
+  }
+  for (const item of eligible) pending[item.id] = Math.max(pending[item.id] ?? 0, item.updatedAt)
+  // A bounded local inventory keeps old unresolved work. A dropped entry is a gap.
+  const pendingIds = Object.keys(pending)
+  if (pendingIds.length > 1000) {
+    windowGap = true
+    pendingIds.sort((a, b) => pending[a] - pending[b])
+    for (const id of pendingIds.slice(1000)) delete pending[id]
+  }
+  return { pending, windowGap }
+}
+
 export interface RecentChatGptPage {
-  items: ConversationListItem[]
+  items: RecentChatGptListItem[]
   hasMore: boolean
 }
 

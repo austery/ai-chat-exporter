@@ -21,6 +21,7 @@ import {
   removeInlineMarkdownImages
 } from './inline-media'
 import { isTranscriptVerified } from './conversation-integrity'
+import { splitFencedCode } from './markdown-fence'
 import { localeTag, t, type Locale } from './i18n'
 import { sanitizePreviewHtml } from './preview-sanitize'
 import { snapshotNotice } from './snapshot-notice'
@@ -422,14 +423,35 @@ export function generateArtifactsHtml(conversation: Conversation, options: Expor
  * Handles bold, italic, inline code, links, and inline LaTeX.
  */
 function inlineMarkdownToHtml(line: string): string {
-  // Inline code `code`
-  let result = line.replace(/`([^`]+)`/g, '<code>$1</code>')
+  // Code spans first, as placeholders: their content is literal, so emphasis,
+  // links and backslash escapes never run inside them (`*args, **kwargs`).
+  const codeTokens: string[] = []
+  let result = line.replace(
+    /(?<!`)(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g,
+    (_match, _ticks, code: string) => {
+      const content =
+        code.length > 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim()
+          ? code.slice(1, -1)
+          : code
+      codeTokens.push(`<code>${content}</code>`)
+      return `§§AI_CODE_${codeTokens.length - 1}§§`
+    }
+  )
+  // A backslash before ASCII punctuation stands for the character itself.
+  const escapedTokens: string[] = []
+  result = result.replace(
+    /\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g,
+    (_match, character: string) => {
+      escapedTokens.push(character)
+      return `§§AI_ESC_${escapedTokens.length - 1}§§`
+    }
+  )
   const autoLinkTokens: string[] = []
   // Plain URLs are common in provider transcripts. Reserve them before the
   // Markdown emphasis pass so underscores in a URL cannot become formatting,
   // and so the later Markdown-link pass cannot create nested anchors.
   result = result.replace(
-    /(^|[\s>])((?:https?:\/\/|mailto:)[^\s<>"'()]+)/g,
+    /(^|[\s>])((?:https?:\/\/|mailto:)[^\s<>"'()§]+)/g,
     (_match, prefix, url) => {
       const token = `§§AI_URL_${autoLinkTokens.length}§§`
       autoLinkTokens.push(url)
@@ -446,6 +468,8 @@ function inlineMarkdownToHtml(line: string): string {
   // Bold **text** or __text__
   result = result.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
   result = result.replace(/__(.+?)__/g, '<strong>$1</strong>')
+  // Strikethrough ~~text~~
+  result = result.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>')
   // Italic *text* or _text_ (but not inside ** or __). Require a non-word
   // boundary before underscore emphasis so URL slugs such as
   // `crescendo_heres_the_sources` cannot italicize the remainder of a page.
@@ -466,6 +490,11 @@ function inlineMarkdownToHtml(line: string): string {
       ? `<a href="${escapeHtml(safeUrl)}">${escapeHtml(unescapeHtmlAttribute(url))}</a>`
       : ''
   })
+  result = result.replace(
+    /§§AI_ESC_(\d+)§§/g,
+    (_match, index) => escapedTokens[Number(index)] ?? ''
+  )
+  result = result.replace(/§§AI_CODE_(\d+)§§/g, (_match, index) => codeTokens[Number(index)] ?? '')
   return result
 }
 
@@ -575,30 +604,38 @@ function renderMarkdownTable(lines: string[], start: number): { html: string; ne
   return { html, nextIndex: index }
 }
 
+/** GitHub task-list items: `[ ]` and `[x]` become ballot boxes. */
+function taskListMarker(text: string): string {
+  return text
+    .trim()
+    .replace(/^\[([ xX])\]\s+/, (_match, mark: string) => (mark === ' ' ? '☐ ' : '☑ '))
+}
+
 /**
  * Convert markdown text segment to HTML, handling headings, lists, blockquotes, HRs, paragraphs.
  */
 function markdownTextToHtml(text: string): string {
   const lines = text.split('\n')
   let html = ''
-  let inList = false
-  let listType: 'ul' | 'ol' | null = null
+  // Open lists, innermost last; `indent` is the column of their item markers.
+  // Each open list has an open <li>, so a nested list stays inside its item.
+  const listStack: Array<{ type: 'ul' | 'ol'; indent: number }> = []
   let inBlockquote = false
   let blockquoteLines: string[] = []
 
   function closeBlockquote() {
-    if (inBlockquote && blockquoteLines.length > 0) {
-      html += `<blockquote>${blockquoteLines.map(l => `<p>${inlineMarkdownToHtml(escapeHtml(l))}</p>`).join('\n')}</blockquote>\n`
+    if (inBlockquote) {
+      // Quoted content is Markdown too, so nested quotes, lists and blank `>`
+      // lines (paragraph breaks) render inside the quote.
+      html += `<blockquote>${markdownTextToHtml(blockquoteLines.join('\n'))}</blockquote>\n`
       blockquoteLines = []
       inBlockquote = false
     }
   }
 
-  function closeList() {
-    if (inList) {
-      html += listType === 'ol' ? '</ol>\n' : '</ul>\n'
-      inList = false
-      listType = null
+  function closeList(depth = 0) {
+    while (listStack.length > depth) {
+      html += listStack.pop()?.type === 'ol' ? '</li>\n</ol>\n' : '</li>\n</ul>\n'
     }
   }
 
@@ -662,39 +699,43 @@ function markdownTextToHtml(text: string): string {
       continue
     }
 
-    // Blockquote: > text
-    if (trimmed.startsWith('> ')) {
+    // Blockquote: `> text`, also `>` alone and `>text`
+    const quoteMatch = line.match(/^\s*>\s?(.*)$/)
+    if (quoteMatch) {
       closeList()
-      if (!inBlockquote) inBlockquote = true
-      blockquoteLines.push(trimmed.slice(2))
+      inBlockquote = true
+      blockquoteLines.push(quoteMatch[1])
       continue
     }
 
-    // Unordered list: - item, * item, + item
-    const ulMatch = trimmed.match(/^[-*+]\s+(.+)$/)
-    if (ulMatch) {
+    // List items: `-` `*` `+` bullets and `1.` / `1)` numbers; indentation nests.
+    const listMatch = line.match(/^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(\S.*)$/)
+    const indent = (line.match(/^\s*/)?.[0] ?? '').replace(/\t/g, '    ').length
+    if (listMatch) {
       closeBlockquote()
-      if (!inList || listType !== 'ul') {
-        closeList()
-        html += '<ul>\n'
-        inList = true
-        listType = 'ul'
+      const type = listMatch[2] ? 'ul' : 'ol'
+      while (listStack.length > 0 && listStack[listStack.length - 1].indent > indent) {
+        closeList(listStack.length - 1)
       }
-      html += `<li>${inlineMarkdownToHtml(escapeHtml(ulMatch[1]))}</li>\n`
+      const top = listStack[listStack.length - 1]
+      if (top && top.indent === indent && top.type !== type) closeList(listStack.length - 1)
+      const current = listStack[listStack.length - 1]
+      if (current && current.indent === indent) {
+        html += '</li>\n'
+      } else {
+        // Keep the source number: a list split by a code block or a nested
+        // list must not restart at 1.
+        const start = type === 'ol' ? Number(listMatch[3]) : 1
+        html += type === 'ul' ? '<ul>\n' : start === 1 ? '<ol>\n' : `<ol start="${start}">\n`
+        listStack.push({ type, indent })
+      }
+      html += `<li>${inlineMarkdownToHtml(escapeHtml(taskListMarker(listMatch[4])))}`
       continue
     }
 
-    // Ordered list: 1. item
-    const olMatch = trimmed.match(/^\d+\.\s+(.+)$/)
-    if (olMatch) {
-      closeBlockquote()
-      if (!inList || listType !== 'ol') {
-        closeList()
-        html += '<ol>\n'
-        inList = true
-        listType = 'ol'
-      }
-      html += `<li>${inlineMarkdownToHtml(escapeHtml(olMatch[1]))}</li>\n`
+    // An indented line under a list item continues that item.
+    if (listStack.length > 0 && indent > listStack[listStack.length - 1].indent) {
+      html += `<br>\n${inlineMarkdownToHtml(escapeHtml(trimmed))}`
       continue
     }
 
@@ -732,18 +773,18 @@ export function formatHtmlContent(content: string, staticChatGptUi = false): str
   // wrapper), so provider-only citation markup must be removed here as well.
   content = stripProviderArtifacts(content)
 
-  // Split into segments: code blocks, LaTeX, and regular text
-  const segments = splitHtmlContentSegments(content)
+  // Split into segments: code blocks, display LaTeX, and regular text. Inline
+  // formulas stay in their sentence as placeholders and are rendered after the
+  // Markdown pass, so their source is never HTML-escaped or reformatted.
+  const inlineMath: string[] = []
+  const segments = splitHtmlContentSegments(content, inlineMath)
   let html = ''
 
   for (const segment of segments) {
     if (segment.type === 'code') {
       // Preserve code blocks
-      const langMatch = segment.content.match(/```(\w*)\n/)
-      const lang = langMatch ? langMatch[1] : ''
-      const code = segment.content.replace(/```\w*\n?/, '').replace(/\n?```$/, '')
-      const langAttr = lang ? ` data-language="${escapeHtml(lang)}"` : ''
-      html += `<pre${langAttr}><code>${escapeHtml(code)}</code></pre>\n`
+      const langAttr = segment.lang ? ` data-language="${escapeHtml(segment.lang)}"` : ''
+      html += `<pre${langAttr}><code>${escapeHtml(segment.content)}</code></pre>\n`
     } else if (segment.type === 'latex') {
       html += renderLatexSegment(segment.content)
     } else {
@@ -751,6 +792,7 @@ export function formatHtmlContent(content: string, staticChatGptUi = false): str
       html += markdownTextToHtml(segment.content)
     }
   }
+  html = html.replace(/§§AI_MATH_(\d+)§§/g, (_match, index) => inlineMath[Number(index)] ?? '')
 
   // Single sanitization point for provider text turned into HTML. Both
   // consumers — the preview page's innerHTML and the offscreen PDF render
@@ -790,9 +832,7 @@ function renderLatexSegment(value: string): string {
     // MathML keeps the result self-contained: it does not depend on a remote
     // stylesheet or a bundled webfont, and Chrome/Preview can still expose
     // the equation as selectable/searchable semantic text.
-    // Always `display="block"` MathML, even for $...$: the page rasterizer
-    // (html2canvas) paints nothing for inline MathML, so inline formulas came
-    // out blank. They already sit in their own block here.
+    // Display formulas only; inline ones go through renderInlineLatex.
     const rendered = renderLatexToString(source, {
       displayMode: true,
       output: 'mathml',
@@ -808,49 +848,42 @@ function renderLatexSegment(value: string): string {
 }
 
 /**
- * Split content into code, LaTeX, and text segments for HTML generation
+ * Inline formula inside a sentence. html2canvas paints nothing for inline-level
+ * MathML, so the math box itself is block-level (see `.latex-inline math`) in an
+ * inline-block wrapper that keeps it on the line of text.
  */
-function splitHtmlContentSegments(
-  content: string
-): Array<{ type: 'text' | 'code' | 'latex'; content: string }> {
-  const segments: Array<{ type: 'text' | 'code' | 'latex'; content: string }> = []
-
-  // Match code blocks, display LaTeX ($$...$$), and inline LaTeX ($...$ or \(...\) or \[...\])
-  // Do not treat currency such as `$60M / $40M` as LaTeX. Requiring the
-  // opening dollar sign to be followed by a non-digit/non-space is a small
-  // heuristic, but it preserves ordinary scientific notation (`$x^2$`,
-  // `\\alpha`) while keeping financial prose in one paragraph.
-  const combinedRegex =
-    /(```[\s\S]*?```|\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$(?![\d\s])[^$\n]+?\$(?!\d))/g
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-
-  while ((match = combinedRegex.exec(content)) !== null) {
-    // Add text before match
-    if (match.index > lastIndex) {
-      const text = content.slice(lastIndex, match.index)
-      if (text.trim()) {
-        segments.push({ type: 'text', content: text })
-      }
-    }
-
-    // Determine type of match
-    const matched = match[1]
-    if (matched.startsWith('```')) {
-      segments.push({ type: 'code', content: matched })
-    } else {
-      // LaTeX: $...$, $$...$$, \(...\), \[...\]
-      segments.push({ type: 'latex', content: matched })
-    }
-
-    lastIndex = match.index + matched.length
+function renderInlineLatex(value: string): string {
+  const { source } = unwrapLatexSegment(value)
+  if (!source) return ''
+  try {
+    const rendered = renderLatexToString(source, {
+      displayMode: false,
+      output: 'mathml',
+      throwOnError: false,
+      errorColor: '#374151'
+    })
+    return `<span class="latex latex-inline" data-latex-source="${escapeHtml(source)}">${rendered}</span>`
+  } catch {
+    return `<span class="latex latex-inline">${escapeHtml(source)}</span>`
   }
+}
 
-  // Add remaining text
-  if (lastIndex < content.length) {
-    const text = content.slice(lastIndex)
-    if (text.trim()) {
-      segments.push({ type: 'text', content: text })
+type HtmlContentSegment =
+  { type: 'text' | 'latex'; content: string } | { type: 'code'; content: string; lang: string }
+
+/**
+ * Split content into code, LaTeX, and text segments for HTML generation. Fences
+ * are recognized line by line first, so LaTeX and Markdown rules never run inside
+ * code, and longer or tilde fences keep nested fences as code.
+ */
+function splitHtmlContentSegments(content: string, inlineMath: string[]): HtmlContentSegment[] {
+  const segments: HtmlContentSegment[] = []
+  for (const part of splitFencedCode(content)) {
+    if (part.type === 'code') {
+      const lang = /^\w*/.exec(part.info)?.[0] ?? ''
+      segments.push({ type: 'code', content: part.code, lang })
+    } else {
+      pushLatexAndTextSegments(part.content, segments, inlineMath)
     }
   }
 
@@ -860,6 +893,50 @@ function splitHtmlContentSegments(
   }
 
   return segments
+}
+
+/**
+ * Split prose into display LaTeX blocks and text. Inline formulas become
+ * `§§AI_MATH_n§§` placeholders in the text, rendered into `inlineMath`.
+ * Delimiters inside inline code spans are ignored, so `$HOME` stays code.
+ */
+function pushLatexAndTextSegments(
+  content: string,
+  segments: HtmlContentSegment[],
+  inlineMath: string[]
+): void {
+  // Match display LaTeX ($$...$$ or \[...\]) and inline LaTeX ($...$ or \(...\)).
+  // Do not treat currency such as `$60M / $40M` as LaTeX. Requiring the
+  // opening dollar sign to be followed by a non-digit/non-space is a small
+  // heuristic, but it preserves ordinary scientific notation (`$x^2$`,
+  // `\\alpha`) while keeping financial prose in one paragraph.
+  const combinedRegex =
+    /(\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$(?![\d\s])[^$\n]+?\$(?!\d))/g
+  // Same-length mask of inline code spans, so match positions still index into
+  // `content`. A span never crosses a blank line.
+  const masked = content
+    .replace(/(`+)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)/g, span => ' '.repeat(span.length))
+    .replace(/\\\$/g, '  ') // an escaped dollar is a literal one
+  let text = ''
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = combinedRegex.exec(masked)) !== null) {
+    const matched = content.slice(match.index, match.index + match[1].length)
+    text += content.slice(lastIndex, match.index)
+    if (matched.startsWith('$$') || matched.startsWith('\\[')) {
+      if (text.trim()) segments.push({ type: 'text', content: text })
+      text = ''
+      segments.push({ type: 'latex', content: matched })
+    } else {
+      text += `§§AI_MATH_${inlineMath.length}§§`
+      inlineMath.push(renderInlineLatex(matched))
+    }
+    lastIndex = match.index + matched.length
+  }
+
+  text += content.slice(lastIndex)
+  if (text.trim()) segments.push({ type: 'text', content: text })
 }
 
 /**
@@ -1091,6 +1168,22 @@ function getPrintStyles(_pdfStyle: PdfStyle = 'minimal'): string {
     .latex math {
       font-size: 1.08em;
       max-width: 100%;
+    }
+
+    .latex.latex-inline {
+      display: inline-block;
+      max-width: 100%;
+      margin: 0 0.14em;
+      overflow: visible;
+      line-height: 1;
+      vertical-align: middle;
+    }
+
+    .latex-inline math {
+      display: block;
+      display: block math;
+      math-style: compact;
+      font-size: 1.04em;
     }
 
     .image {

@@ -35,7 +35,13 @@ import {
   handleStopRecoveryProtection,
   handleWriteRecoveryCheckpoint
 } from './recovery'
-import { handleScheduledExportRun, handleScheduledExportStop } from './scheduled-export'
+import { RECENT_CHATGPT_MANUAL_MAX_DAYS } from '../core/recent-chatgpt'
+import { isExtensionPageSender } from './sender'
+import {
+  handleScheduledExportRun,
+  handleScheduledExportStop,
+  startScheduledExport
+} from './scheduled-export'
 import {
   handleDeletePageSnapshotPreview,
   handleGetPageSnapshotPreview,
@@ -73,8 +79,30 @@ export const HANDLERS: BackgroundHandlerTable = {
     handleForegroundConversationDetailRequest(data),
   CANCEL_BACKGROUND_CONVERSATION_FETCH: ({ data }) =>
     handleCancelForegroundConversationDetailRequest(data?.requestId),
+  CHATGPT_CATCH_UP: async ({ data }, sender) => {
+    if (
+      !isExtensionPageSender(sender) ||
+      !(
+        data?.action === 'preview' ||
+        (data?.action === 'apply' && typeof data.previewId === 'string' && data.previewId)
+      )
+    )
+      return { error: 'Invalid catch-up request' }
+    return startScheduledExport(false, data) ? { data: true } : { error: 'Export already running' }
+  },
   SCHEDULED_EXPORT_RUN: () => handleScheduledExportRun(),
-  RECENT_CHATGPT_EXPORT_RUN: ({ data }) => handleScheduledExportRun(data?.days ?? 0),
+  RECENT_CHATGPT_EXPORT_RUN: async ({ data }, sender) => {
+    if (
+      !isExtensionPageSender(sender) ||
+      !Number.isInteger(data?.days) ||
+      data.days < 1 ||
+      data.days > RECENT_CHATGPT_MANUAL_MAX_DAYS
+    )
+      return { error: 'Invalid ChatGPT activity window.' }
+    return startScheduledExport(false, { action: 'recent', days: data.days })
+      ? { data: true }
+      : { error: 'Export already running' }
+  },
   SCHEDULED_EXPORT_CLEAR_HISTORY: () => handleClearExportHistory(),
   SCHEDULED_EXPORT_STOP: () => handleScheduledExportStop(),
   GET_EXPORTED_CONVERSATION_IDS: ({ data }) => handleGetExportedConversationIds(data)

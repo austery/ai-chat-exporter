@@ -3,6 +3,28 @@
 
 /** Export options, diagnostics, share copy, ZIP package and bulk-selection rules */
 export const exportOptions = {
+  'Private message map': 'Private message map',
+  'Include visible message IDs and times in Markdown metadata. Disabled for share copies.':
+    'Include visible message IDs and times in Markdown metadata. Disabled for share copies.',
+  'ChatGPT history': 'ChatGPT history',
+  'Preview reads one list page. Download uses the current limits and settings. Scheduling stays unchanged.':
+    'Preview reads one list page. Download uses the current limits and settings. Scheduling stays unchanged.',
+  'Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}':
+    'Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}',
+  'This page may leave gaps. Review skipped entries and check for more pages.':
+    'This page may leave gaps. Review skipped entries and check for more pages.',
+  'List offset {0}': 'List offset {0}',
+  'Missing activity time for {0} entries.': 'Missing activity time for {0} entries.',
+  'Oldest pending activity {0} ({1} tracked)': 'Oldest pending activity {0} ({1} tracked)',
+  'The recent window may have gaps. Check the history pages.':
+    'The recent window may have gaps. Check the history pages.',
+  'End of list reached. Changes during paging can leave gaps.':
+    'End of list reached. Changes during paging can leave gaps.',
+  'Cannot start a history check. Check the background task status.':
+    'Cannot start a history check. Check the background task status.',
+  'Preview history page': 'Preview history page',
+  'Download previewed batch': 'Download previewed batch',
+  'Finish page': 'Finish page',
   'Export diagnostics': 'Export diagnostics',
   unresolved_references: 'unresolved_references',
   duplicate_message_ids: 'duplicate_message_ids',
@@ -337,6 +359,14 @@ export const options = {
   'ChatGPT export requested. Check the run status below.':
     'ChatGPT export requested. Check the run status below.',
   'Could not start the recent ChatGPT export.': 'Could not start the recent ChatGPT export.',
+  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.':
+    'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.',
+  'Last ChatGPT export window (days, including today) {0}':
+    'Last ChatGPT export window (days, including today) {0}',
+  '{0} with no known saved version, {1} already up to date.':
+    '{0} with no known saved version, {1} already up to date.',
+  'The scan may not cover the full activity window.':
+    'The scan may not cover the full activity window.',
   'Trigger Run Now': 'Trigger Run Now',
   'Clear Logs & History': 'Clear Logs & History',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':
@@ -725,19 +755,20 @@ export const en = {
   ...onboarding,
   ...providerErrors,
   'Stage recently changed chats': 'Stage recently changed chats',
-  'Save verified English Markdown versions in AI Chat Exports/ChatGPT Recent.':
-    'Save verified English Markdown versions in AI Chat Exports/ChatGPT Recent.',
+  'Save verified versions as Markdown in AI Chat Exports/ChatGPT Recent.':
+    'Save verified versions as Markdown in AI Chat Exports/ChatGPT Recent.',
   'Recent ChatGPT detail requests per run': 'Recent ChatGPT detail requests per run',
   'The total run limit and shared request delay also apply. A higher limit does not guarantee more downloads or continued access.':
     'The total run limit and shared request delay also apply. A higher limit does not guarantee more downloads or continued access.',
-  'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
-    'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.',
+  'Each scheduled check reads one page for today and yesterday in your local time. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
+    'Each scheduled check reads one page for today and yesterday in your local time. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.',
   'Stopped after {0} failed attempts in a row.': 'Stopped after {0} failed attempts in a row.',
-  'The scan may not cover the full activity window.':
-    'The scan may not cover the full activity window.',
-  '{0} not attempted, {1} with no known saved version, {2} already up to date.':
-    '{0} not attempted, {1} with no known saved version, {2} already up to date.',
-  'Provider requested a wait until {0}.': 'Provider requested a wait until {0}.'
+  'The first list page may not cover the full activity window.':
+    'The first list page may not cover the full activity window.',
+  '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.':
+    '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.',
+  'ChatGPT checks are paused until {0} after a provider restriction.':
+    'ChatGPT checks are paused until {0} after a provider restriction.'
 }
 
 export type MessageKey = keyof typeof en

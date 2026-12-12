@@ -163,12 +163,15 @@ covered by it.
   full-width run after the lines below it (`pdftotext -raw` keeps the order).
   Bullets of right-to-left lists are drawn on the left (the page renderer draws
   markers itself). Equations are
-  typeset from LaTeX as MathML and rasterized by `html2canvas`, which paints the
-  glyphs but not fraction bars or radical signs (`\\frac{\\sqrt{\\pi}}{2}` looks
-  like a bare "π over 2"); inline `$...$` formulas are drawn as their own
-  centred line. The LaTeX source stays in the PDF's hidden text and in
-  Markdown, so nothing is lost from the archive; check formulas in the
-  Markdown/ZIP export.
+  typeset from LaTeX as MathML. The page rasterizer (`html2canvas`) paints
+  glyphs only, so fraction bars, radical signs and stretched brackets are drawn
+  from the browser's layout before each page is rendered, and inline `$...$`
+  formulas stay in their sentence. A paragraph that holds an inline formula is
+  drawn by the browser in the page font, not as PDF vector text, so it can look
+  different from the paragraphs around it. Over- and underbraces, accents
+  stretched over several letters and `\boxed`/`\cancel` are not drawn. The LaTeX
+  source stays in the PDF's hidden text and in Markdown, so nothing is lost from
+  the archive; check formulas in the Markdown/ZIP export.
 
 ## Download folders
 
@@ -182,10 +185,10 @@ Choose where files are saved in Settings:
 
 Scheduled export is an optional setting in the Options page. Enable the
 feature, choose one or more providers, and set a rolling interval or local
-time. It exports Markdown only, respects the same filename and folder rules as
-manual Markdown export, and keeps provider-level status and retry information
-in local extension storage. Chrome and the extension must remain alive for
-alarms to run; a scheduled run may start at or shortly after its due time.
+time. The browser must be running and the extension enabled for a scheduled
+check to start. Archive-once and repeat exports use the same Markdown filename
+and folder settings as manual exports. The extension keeps run status and retry
+information on this device.
 
 **Skip Already Archived** is on by default for each provider. Turn it off to
 re-export up to **Per-platform max** conversations on every run, without
@@ -212,3 +215,47 @@ download subfolder, since unrelated files with that exact path are also
 replaced. Old files under different names are not deleted, and no content
 comparison or cleanup is performed. To judge recency while keeping stable
 names, keep **Include Metadata** on and inspect `last_visible_message_at`.
+
+With **Create share copy** on, scheduled files are share copies too: common
+credential patterns are redacted, and `{id}` and `{full_id}` become a stable code
+instead of the provider's conversation ID, so same-name overwrite still keeps one
+file per chat.
+
+### Save only recently changed ChatGPT conversations
+
+Choose **Stage recently changed chats** in the ChatGPT schedule if you want a
+new file after a reply, rather than another copy of every chat in a repeat
+batch. Each due check reads one page ordered by activity. It considers chats
+updated today or yesterday in your local time zone, even if the conversation
+started months ago. If the last successful download already has that version,
+the extension skips it without reading the transcript again.
+
+The default is three detail requests per check, one at a time. A provider
+restriction stops the batch. Look at the schedule status for chats left unchecked:
+this mode does not search older pages or cover the gap between weekly runs.
+Changed versions are saved as separate Markdown files in
+`Downloads/AI Chat Exports/ChatGPT Recent/`.
+
+### Export recent ChatGPT chats now
+
+Turn on **Stage recently changed chats**. You can leave **Enable Scheduled Export** off. Select one to seven local calendar days, including today. The default is three. Choose **Export recent ChatGPT chats now**. This starts downloads directly. It scans up to five pages and obeys the existing detail limit, provider waits, privacy settings and Stop control. The automatic check still reads one page.
+
+**Trigger Run Now** skips this mode. When only recent ChatGPT is selected, that button is disabled. The recent action and history preview share confirmed version records. A newer version of an existing conversation can download again. View the number already up to date even when scheduling is off. A recent scan leaves the saved history offset and plan in place. If the visible status changes, preview the saved offset again to resume.
+
+### Check earlier ChatGPT pages
+
+Expand **Scheduled Auto-Export** and use **ChatGPT history**. You can leave the schedule off. Stay in the same account throughout a check.
+
+1. Choose **Preview history page**. This reads up to 100 list entries at the saved offset. It saves the eligible IDs and activity times locally. It makes no detail request or download.
+2. Check the counts. Skipped entries include saved versions, duplicate rows and unusable records. Entries without activity times need separate review. Deferred entries await a request. A failed attempt stays outstanding until a matching or newer version downloads.
+3. Choose **Download previewed batch**. The extension checks only the planned IDs. It accepts a newer verified detail for the same ID. A detail that changes during a batch can still download if its verified activity time has arrived. A version ahead of the local clock stays deferred. Retry the batch after its activity time. It uses the recent download folder, current privacy settings, request limits and provider waits. A download counts only after browser confirmation. Check the importer's results separately.
+4. Repeat the batch after an interruption or limit. If a stopped worker still appears active, choose Stop before continuing. A permanently unavailable detail can block the page. Preview the same offset again to refresh the list. If another check replaced the status, preview the saved offset again. **Finish page** advances past a page with no work. The offset advances only when all planned versions have download records.
+5. Preview the next page. The last page resets the offset to zero. Entries can move during a scan. To revisit the first page after a gap warning, finish the remaining pages and preview again from offset zero. Clearing all history also resets standard export records.
+
+The oldest pending time covers up to 1,000 tracked IDs. The gap warning persists if a recent list page cannot cover the window, the window passes unresolved work, a check comes too late, or the tracking limit drops entries. Clearing all export history resets the warning and manual checkpoint. Separate downloaded-version records survive. A page boundary or the end of the list cannot prove full account coverage.
+
+### Keep private message references
+
+Enable **Include Metadata** and **Private message map** to add `message_map_v1` to ChatGPT and Gemini Markdown. Keep message timestamps on for UTC evidence. The map is off by default. Safe Share and page snapshots omit it.
+
+The value is base64-encoded JSON. It identifies exported messages by ordinal and role, distinguishes provider IDs from generated or derived IDs, and records available branch, time and attachment signals. Missing values stay unknown. A reference does not verify that media can be retrieved. The map preserves separate progress messages. It describes only the visible branch or marked selection. Keep the file private.

@@ -219,13 +219,15 @@ export function extractGeminiMessagesFromDetailPayload(payload: unknown): ChatMe
     const timestampSeconds = pick(turn, 4, 0)
     const timestamp = typeof timestampSeconds === 'number' ? timestampSeconds * 1000 : undefined
     const rawResponseId = pick(turn, 0, 1)
-    const responseId = typeof rawResponseId === 'string' ? rawResponseId : generateId()
+    const hasId = typeof rawResponseId === 'string' && !!rawResponseId.trim()
+    const responseId = hasId ? rawResponseId : generateId()
     const userText = pick(turn, 2, 0, 0)
     const assistantMarkdown = pick(turn, 3, 0, 0, 1, 0)
 
     if (typeof userText === 'string' && userText.trim()) {
       messages.push({
         id: `${responseId}-user`,
+        idOrigin: hasId ? 'derived' : 'generated',
         role: 'user',
         content: stripProviderArtifacts(userText).trim(),
         timestamp
@@ -235,6 +237,7 @@ export function extractGeminiMessagesFromDetailPayload(payload: unknown): ChatMe
     if (typeof assistantMarkdown === 'string' && assistantMarkdown.trim()) {
       messages.push({
         id: responseId,
+        idOrigin: hasId ? 'provider' : 'generated',
         role: 'assistant',
         content: stripProviderArtifacts(assistantMarkdown).trim(),
         timestamp

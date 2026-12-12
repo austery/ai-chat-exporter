@@ -3,7 +3,7 @@
  * queue, and the run/stop message handlers. Per-provider work lives in
  * scheduled-platform-run.ts.
  */
-import type { ExportablePlatform, ScheduledExportStatus } from '../core/types'
+import type { ExportablePlatform, ScheduledExportStatus, SettingsStorage } from '../core/types'
 import {
   SCHEDULED_ACTIVE_RUN_KEY,
   SCHEDULED_STOP_REQUEST_KEY,
@@ -21,16 +21,18 @@ import { reconcilePendingDownloads } from '../platform/pending-downloads'
 import {
   ALL_PLATFORMS,
   ScheduledRunBudget,
+  mergeScheduledExportSettings,
   isDueForSchedule,
   isExportCancelledError,
   runWithConcurrency,
   throwIfExportCancelled
 } from '../core/scheduled-export'
 import {
-  RECENT_CHATGPT_MANUAL_MAX_DAYS,
   RECENT_CHATGPT_SCHEDULE_KEY,
+  type ManualChatGptRequest,
   type RecentChatGptScheduleState
 } from '../core/recent-chatgpt'
+import { HistoryCheckError } from './history-progress'
 import { runRecentChatGptExport } from './recent-chatgpt-run'
 import { runScheduledExportForPlatform } from './scheduled-platform-run'
 import { getScheduledExportSettings } from './scheduled-settings'
@@ -54,32 +56,11 @@ export function isScheduledRunActive(): boolean {
 /**
  * Handle manual scheduled export run request
  */
-export async function handleScheduledExportRun(
-  recentDays?: number
-): Promise<{ data?: boolean; error?: string }> {
+export async function handleScheduledExportRun(): Promise<{ data?: boolean; error?: string }> {
   try {
-    if (recentDays !== undefined) {
-      if (
-        !Number.isInteger(recentDays) ||
-        recentDays < 1 ||
-        recentDays > RECENT_CHATGPT_MANUAL_MAX_DAYS
-      ) {
-        return { error: 'Invalid ChatGPT activity window.' }
-      }
-      const config = await getScheduledExportSettings()
-      if (!config.platforms.chatgpt.recentChangedOnly) {
-        return { error: 'Enable Stage recently changed chats first.' }
-      }
-      const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
-      const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
-      if ((state?.retryAfterUntil ?? 0) > Date.now()) {
-        return { error: 'ChatGPT requested a wait. See the retry time in the status panel.' }
-      }
-    }
     // A user-triggered run must not be held back by the next scheduled due
     // time (or by the global schedule toggle).
-    if (!startScheduledExport(true, recentDays))
-      return { error: 'Scheduled export already running' }
+    if (!startScheduledExport(true)) return { error: 'Scheduled export already running' }
     return { data: true }
   } catch (err) {
     return { error: (err as Error).message }
@@ -143,11 +124,20 @@ async function checkAndRunScheduledExports(
   force = false,
   signal?: AbortSignal,
   runId?: string,
-  recentDays?: number
+  manualChatGpt?: ManualChatGptRequest
 ): Promise<void> {
   throwIfExportCancelled(signal)
-  const config = await getScheduledExportSettings()
-  if (!config.enabled && !force) return
+  // A manual ChatGPT run cannot fall back to a larger budget after a storage error.
+  const config = manualChatGpt
+    ? mergeScheduledExportSettings(
+        (
+          await chrome.storage.local.get<SettingsStorage>('settings').catch(() => {
+            throw new HistoryCheckError('settings')
+          })
+        ).settings?.scheduledExport
+      )
+    : await getScheduledExportSettings()
+  if (!config.enabled && !force && !manualChatGpt) return
   throwIfExportCancelled(signal)
 
   // Prevent concurrent runs
@@ -167,36 +157,32 @@ async function checkAndRunScheduledExports(
 
   const now = Date.now()
   const duePlatforms: ExportablePlatform[] = []
-  for (const platform of ALL_PLATFORMS) {
-    if (recentDays !== undefined) {
-      if (platform === 'chatgpt' && config.platforms.chatgpt.recentChangedOnly) {
+  if (manualChatGpt) duePlatforms.push('chatgpt')
+  else
+    for (const platform of ALL_PLATFORMS) {
+      const platformConfig = config.platforms[platform]
+      if (!platformConfig?.enabled) continue
+
+      if (platform === 'chatgpt') {
+        const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
+        const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
+        if (now < (state?.retryAfterUntil ?? 0)) continue
+        if (platformConfig.recentChangedOnly) {
+          if (!force && isDueForSchedule(platformConfig, state?.lastAttemptAt ?? 0, now)) {
+            duePlatforms.push(platform)
+          }
+          continue
+        }
+      }
+
+      const lastRunKey = `scheduledExport-lastRun-${platform}`
+      const result = await chrome.storage.local.get(lastRunKey)
+      const lastRun = (result[lastRunKey] as number) || 0
+
+      if (force || isDueForSchedule(platformConfig, lastRun, now)) {
         duePlatforms.push(platform)
       }
-      continue
     }
-    const platformConfig = config.platforms[platform]
-    if (!platformConfig?.enabled) continue
-
-    if (platform === 'chatgpt') {
-      const stored = await chrome.storage.local.get(RECENT_CHATGPT_SCHEDULE_KEY)
-      const state = stored[RECENT_CHATGPT_SCHEDULE_KEY] as RecentChatGptScheduleState | undefined
-      if (now < (state?.retryAfterUntil ?? 0)) continue
-      if (platformConfig.recentChangedOnly) {
-        if (!force && isDueForSchedule(platformConfig, state?.lastAttemptAt ?? 0, now)) {
-          duePlatforms.push(platform)
-        }
-        continue
-      }
-    }
-
-    const lastRunKey = `scheduledExport-lastRun-${platform}`
-    const result = await chrome.storage.local.get(lastRunKey)
-    const lastRun = (result[lastRunKey] as number) || 0
-
-    if (force || isDueForSchedule(platformConfig, lastRun, now)) {
-      duePlatforms.push(platform)
-    }
-  }
 
   if (duePlatforms.length === 0) return
   throwIfExportCancelled(signal)
@@ -228,8 +214,11 @@ async function checkAndRunScheduledExports(
 
       reporter.markProviderActive(platform)
       try {
-        if (platform === 'chatgpt' && config.platforms.chatgpt.recentChangedOnly) {
-          await runRecentChatGptExport(now, config, budget, reporter, signal, runId, recentDays)
+        if (
+          platform === 'chatgpt' &&
+          (manualChatGpt || config.platforms.chatgpt.recentChangedOnly)
+        ) {
+          await runRecentChatGptExport(now, config, budget, reporter, signal, runId, manualChatGpt)
           return
         }
         const runResult = await runScheduledExportForPlatform(
@@ -278,7 +267,10 @@ async function checkAndRunScheduledExports(
   }
 }
 
-export function startScheduledExport(force: boolean, recentDays?: number): boolean {
+export function startScheduledExport(
+  force: boolean,
+  manualChatGpt?: ManualChatGptRequest
+): boolean {
   if (scheduledRunPromise) return false
   const controller = new AbortController()
   const runId = createScheduledRunId()
@@ -290,9 +282,9 @@ export function startScheduledExport(force: boolean, recentDays?: number): boole
     if (readPersistedStopRequest(stored[SCHEDULED_STOP_REQUEST_KEY])?.runId === runId) {
       controller.abort()
     }
-    await checkAndRunScheduledExports(force, controller.signal, runId, recentDays)
+    await checkAndRunScheduledExports(force, controller.signal, runId, manualChatGpt)
   })()
-    .catch(async () => {
+    .catch(async error => {
       // Keep the service worker promise handled while retaining a diagnostic
       // that does not include conversation text or credentials.
       log.error('Run could not start or finish; retained state will be retried')
@@ -300,16 +292,30 @@ export function startScheduledExport(force: boolean, recentDays?: number): boole
         const stored = await chrome.storage.local.get<{
           scheduledExportStatus?: Record<string, unknown>
         }>('scheduledExportStatus')
-        await chrome.storage.local.set({
-          scheduledExportStatus: {
-            lastRunExported: 0,
-            lastRunFailed: 0,
-            ...stored.scheduledExportStatus,
-            isRunning: false,
-            lastRunError:
-              'Scheduled export state could not be reconciled. Please retry after pending downloads finish.'
-          }
-        })
+        const previous = stored.scheduledExportStatus
+        const failedAt = Date.now()
+        const scheduledExportStatus =
+          error instanceof HistoryCheckError
+            ? {
+                runId,
+                lastRunAt: failedAt,
+                lastRunFinishedAt: failedAt,
+                lastRunExported: 0,
+                lastRunFailed: 0,
+                recentChatGpt: previous?.recentChatGpt,
+                platformStatuses: previous?.platformStatuses,
+                isRunning: false,
+                lastRunError: error.message
+              }
+            : {
+                lastRunExported: 0,
+                lastRunFailed: 0,
+                ...previous,
+                isRunning: false,
+                lastRunError:
+                  'Scheduled export state could not be reconciled. Please retry after pending downloads finish.'
+              }
+        await chrome.storage.local.set({ scheduledExportStatus })
       } catch {
         log.warn('Could not save reconciliation status')
       }

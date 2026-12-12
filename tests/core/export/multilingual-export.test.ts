@@ -250,7 +250,9 @@ describe('multilingual filename truncation', () => {
     const name = generateFilename('{date}-{title}-{id}', conversation)
     expect(utf8ByteLength(name)).toBeLessThanOrEqual(200)
     expect(name.endsWith('-abcdef12')).toBe(true)
-    expect(name.startsWith('2026-01-02-很长的标题')).toBe(true)
+    // The filename follows the browser calendar. The fixture uses 03:04 UTC.
+    const localDay = new Date(conversation.createdAt!).getDate() === 1 ? '01' : '02'
+    expect(name.startsWith(`2026-01-${localDay}-很长的标题`)).toBe(true)
     expect(name.isWellFormed()).toBe(true)
   })
 

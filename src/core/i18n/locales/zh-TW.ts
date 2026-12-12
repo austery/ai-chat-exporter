@@ -4,6 +4,28 @@ import type { MessageKey } from './en'
 
 /** Export options, diagnostics, share copy, ZIP package and bulk-selection rules */
 export const exportOptions = {
+  'Private message map': '私人訊息對照表',
+  'Include visible message IDs and times in Markdown metadata. Disabled for share copies.':
+    '在 Markdown 中繼資料中記錄可見訊息的 ID 與時間。分享副本不包含此項。',
+  'ChatGPT history': 'ChatGPT 歷史補匯出',
+  'Preview reads one list page. Download uses the current limits and settings. Scheduling stays unchanged.':
+    '預覽只讀取一頁清單。下載沿用目前限額與匯出設定，排程保持不變。',
+  'Found {0} · Downloaded {1} · Skipped {2} · Failed {3} · Deferred {4}':
+    '發現 {0} · 已下載 {1} · 略過 {2} · 失敗 {3} · 待處理 {4}',
+  'This page may leave gaps. Review skipped entries and check for more pages.':
+    '本頁可能有遺漏。請檢查略過的記錄和後續頁面。',
+  'List offset {0}': '清單起點 {0}',
+  'Missing activity time for {0} entries.': '{0} 筆記錄缺少活動時間。',
+  'Oldest pending activity {0} ({1} tracked)': '最早待處理時間為 {0}（共追蹤 {1} 筆）',
+  'The recent window may have gaps. Check the history pages.':
+    '近期記錄可能有遺漏，請檢查歷史清單。',
+  'End of list reached. Changes during paging can leave gaps.':
+    '已到清單末尾。翻頁期間的變動仍可能造成遺漏。',
+  'Cannot start a history check. Check the background task status.':
+    '無法開始歷史檢查，請查看背景工作狀態。',
+  'Preview history page': '預覽一頁歷史',
+  'Download previewed batch': '下載已預覽的批次',
+  'Finish page': '完成此頁',
   'Export diagnostics': '匯出診斷',
   unresolved_references: '未解析的引用',
   duplicate_message_ids: '重複訊息 ID',
@@ -45,18 +67,20 @@ export const exportOptions = {
   'Apply these rules to select conversations. Manual selections can exceed this limit.':
     '點擊套用後依條件勾選。手動勾選可以超過此數量。',
   'Stage recently changed chats': '暫存最近有變動的對話',
-  'Save verified English Markdown versions in AI Chat Exports/ChatGPT Recent.':
-    '將已驗證的版本以英文 Markdown 儲存到 AI Chat Exports/ChatGPT Recent。',
+  'Save verified versions as Markdown in AI Chat Exports/ChatGPT Recent.':
+    '將已驗證的版本以 Markdown 格式儲存到 AI Chat Exports/ChatGPT Recent。',
   'Recent ChatGPT detail requests per run': 'ChatGPT 最近變更模式每次詳細資料請求上限',
   'The total run limit and shared request delay also apply. A higher limit does not guarantee more downloads or continued access.':
     '每次執行的總上限和共用請求間隔仍適用。調高上限並不能保證下載更多對話或持續存取服務。',
-  'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
-    '每次排程檢查讀取一頁，找出多倫多當地今天和昨天有活動的對話。對話可能在下次檢查前超出時間範圍。每週檢查可能漏掉幾天的對話。關閉此模式會暫停 ChatGPT 排程匯出。',
+  'Each scheduled check reads one page for today and yesterday in your local time. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.':
+    '每次排程檢查只讀取一頁，找出本地時間今天和昨天有活動的對話。每週檢查可能漏掉幾天的對話。關閉此模式會暫停 ChatGPT 排程匯出。',
   'Stopped after {0} failed attempts in a row.': '連續 {0} 個對話無法儲存，本次檢查已停止。',
-  'The scan may not cover the full activity window.': '本次掃描可能未涵蓋整個活動時間範圍。',
-  '{0} not attempted, {1} with no known saved version, {2} already up to date.':
-    '有 {0} 個對話未嘗試匯出、{1} 個沒有已知的儲存版本、{2} 個已是最新。',
-  'Provider requested a wait until {0}.': '服務提供者要求等候至 {0}。'
+  'The first list page may not cover the full activity window.':
+    '第一頁清單可能未涵蓋整個活動時間範圍。',
+  '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.':
+    '本頁有 {0} 個對話未嘗試匯出、{1} 個沒有已知的儲存版本、{2} 個已是最新。',
+  'ChatGPT checks are paused until {0} after a provider restriction.':
+    'ChatGPT 限制了存取，排程檢查已暫停至 {0}。'
 } satisfies Partial<Record<MessageKey, string>>
 
 /** Popup */
@@ -340,6 +364,13 @@ export const options = {
   'ChatGPT export requested. Check the run status below.':
     '已提交 ChatGPT 匯出請求，請查看下方執行狀態。',
   'Could not start the recent ChatGPT export.': '無法啟動最近更新的 ChatGPT 對話匯出。',
+  'Trigger Run Now skips recent ChatGPT chats. Use “Export recent ChatGPT chats now”.':
+    '立即觸發執行會略過近期 ChatGPT 對話。請用「立即匯出最近更新的 ChatGPT 對話」。',
+  'Last ChatGPT export window (days, including today) {0}':
+    '上次 ChatGPT 匯出範圍為最近 {0} 天（含今天）。',
+  '{0} with no known saved version, {1} already up to date.':
+    '{0} 筆沒有已知的儲存紀錄，{1} 筆已是最新版本。',
+  'The scan may not cover the full activity window.': '本次掃描可能未涵蓋整個活動時間範圍。',
   'Trigger Run Now': '立即觸發執行',
   'Clear Logs & History': '清除日誌與歷史',
   'Stopped by user. Completed files were kept; queued conversations will be eligible next run.':

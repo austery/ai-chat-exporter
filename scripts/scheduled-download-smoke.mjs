@@ -25,6 +25,235 @@ writeFileSync(
 // Guard the recursive cleanup below before doing any work; throwing from `finally` would mask the real failure.
 if (!path.resolve(profile).startsWith(path.join(os.tmpdir(), 'aice-native-download-')))
   throw new Error('Unexpected cleanup path')
+// Use synthetic HTTP responses with the real parser, scheduled job, alarms and downloads API.
+async function checkRecentChatGpt(context, options, worker, destination) {
+  const id = '11111111-1111-4111-8111-111111111111'
+  let version = Math.floor(Date.now() / 1000) - 10
+  let pages = 0
+  let details = 0
+  await context.route(/^https?:\/\//, async route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== 'https://chatgpt.com') return route.abort()
+    if (url.pathname === '/')
+      return route.fulfill({ contentType: 'text/html', body: '<title>Fixture</title>' })
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill({ json: { accessToken: 'synthetic' } })
+    if (
+      url.pathname === '/backend-api/conversations' &&
+      url.searchParams.get('offset') === '0' &&
+      url.searchParams.get('order') === 'updated'
+    ) {
+      pages++
+      return route.fulfill({ json: { items: [{ id, update_time: version }], total: 1 } })
+    }
+    if (url.pathname === `/backend-api/conversation/${id}`) {
+      details++
+      return route.fulfill({
+        json: {
+          id,
+          title: 'Recent fixture',
+          update_time: version,
+          current_node: 'answer',
+          mapping: {
+            root: { parent: null, children: ['answer'] },
+            answer: {
+              parent: 'root',
+              children: [],
+              message: {
+                id: 'answer',
+                author: { role: 'assistant' },
+                create_time: version,
+                content: {
+                  content_type: 'text',
+                  parts: [`Answer from fixture version ${version}`]
+                }
+              }
+            }
+          }
+        }
+      })
+    }
+    return route.abort()
+  })
+  // Extension-created tabs can start navigation before Playwright attaches its
+  // route on Linux. Navigate an attached tab first, then lend it to the worker.
+  const fixturePage = await context.newPage()
+  await fixturePage.goto('https://chatgpt.com/')
+  await worker.evaluate(async () => {
+    const [fixture] = await chrome.tabs.query({ url: 'https://chatgpt.com/' })
+    if (!fixture?.id) throw new Error('Synthetic ChatGPT tab not found')
+    chrome.tabs.create = async () => fixture
+    chrome.tabs.remove = async () => {}
+  })
+  await options.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings')
+    const scheduledExport = {
+      enabled: true,
+      platforms: Object.fromEntries(
+        ['chatgpt', 'claude', 'gemini', 'deepseek', 'grok'].map(platform => [
+          platform,
+          {
+            enabled: platform === 'chatgpt',
+            frequency: 'daily',
+            recentChangedOnly: platform === 'chatgpt'
+          }
+        ])
+      )
+    }
+    await chrome.storage.local.set({ settings: { ...settings, locale: 'en', scheduledExport } })
+  })
+  const waitForRun = previousRun =>
+    options.evaluate(async previous => {
+      const deadline = Date.now() + 30_000
+      while (Date.now() < deadline) {
+        const state = await chrome.storage.local.get([
+          'scheduledExportStatus',
+          'scheduledExport-activeRun'
+        ])
+        const status = state.scheduledExportStatus
+        if (
+          status?.runId &&
+          status.runId !== previous &&
+          !status.isRunning &&
+          !state['scheduledExport-activeRun']
+        )
+          return
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      throw new Error('ChatGPT check did not complete')
+    }, previousRun)
+  // Move only the schedule clock forward; leave the saved conversation version intact.
+  for (let run = 1; run <= 3; run++) {
+    if (run === 3) version += 1
+    // Reload through the attached route so every due check starts a fresh parser.
+    if (run > 1) await fixturePage.reload()
+    const previousRun = await options.evaluate(async () => {
+      const previous = (await chrome.storage.local.get('scheduledExportStatus'))
+        .scheduledExportStatus
+      await chrome.storage.local.remove('scheduledExport-chatgptRecentSchedule')
+      await chrome.alarms.create('scheduled-export-check', { when: Date.now() + 250 })
+      return previous?.runId || ''
+    })
+    await waitForRun(previousRun)
+    const { status, rows } = await options.evaluate(async () => ({
+      status: (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus,
+      rows: (await chrome.downloads.search({ orderBy: ['-startTime'] })).map(
+        ({ state, filename }) => ({
+          state,
+          filename
+        })
+      )
+    }))
+    if (
+      pages !== run ||
+      details !== (run === 3 ? 2 : 1) ||
+      rows.length !== details ||
+      rows.some(row => row.state !== 'complete') ||
+      status.lastRunFailed ||
+      status.lastRunExported !== (run === 2 ? 0 : 1) ||
+      status.recentChatGpt?.upToDate !== (run === 2 ? 1 : 0)
+    )
+      throw new Error(
+        `Recent run ${run}: pages=${pages}, details=${details}, files=${rows.length}, exported=${status.lastRunExported}, failures=${JSON.stringify(status.lastRunFailureBreakdown)}`
+      )
+    const filename = path.resolve(rows[0].filename)
+    if (
+      !filename.startsWith(destination + path.sep) ||
+      !filename.endsWith('.md') ||
+      !readFileSync(filename, 'utf8').includes(`Answer from fixture version ${version}`)
+    )
+      throw new Error('Missing recent Markdown output in isolated downloads')
+  }
+  console.log(
+    'Recent ChatGPT: three alarm checks, two changed versions saved, no detail read on the unchanged run.'
+  )
+  version++
+  await options.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings')
+    settings.scheduledExport.enabled = false
+    settings.includeMetadata = true
+    settings.includeMessageMap = true
+    await chrome.storage.local.set({ settings })
+  })
+  await options.reload()
+  const expander = options.locator('.schedule-collapse-button')
+  if ((await expander.getAttribute('aria-expanded')) === 'false') await expander.click()
+  for (const action of ['preview', 'apply']) {
+    await fixturePage.reload()
+    const previous = await options.evaluate(
+      async () =>
+        (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus.runId
+    )
+    await options
+      .getByRole('button', {
+        name: action === 'preview' ? 'Preview history page' : 'Download previewed batch'
+      })
+      .click()
+    await waitForRun(previous)
+    const { page, enabled, rows } = await options.evaluate(async () => {
+      const { settings, scheduledExportStatus } = await chrome.storage.local.get([
+        'settings',
+        'scheduledExportStatus'
+      ])
+      return {
+        page: scheduledExportStatus.recentChatGpt,
+        enabled: settings.scheduledExport.enabled,
+        rows: await chrome.downloads.search({ orderBy: ['-startTime'] })
+      }
+    })
+    if (
+      enabled ||
+      page.mode !== action ||
+      pages !== 4 ||
+      rows.length !== details ||
+      (action === 'preview'
+        ? details !== 2 || page.pending !== 1 || !page.previewId
+        : details !== 3 || page.downloaded !== 1 || !page.endOfList)
+    )
+      throw new Error('Unexpected history coverage or schedule change')
+    if (action === 'apply') {
+      const filename = path.resolve(rows[0].filename)
+      if (!filename.startsWith(destination + path.sep)) throw new Error('Unexpected download path')
+      const encoded = readFileSync(filename, 'utf8').match(/^- \*\*message_map_v1:\*\* (.+)$/m)?.[1]
+      const map = JSON.parse(atob(encoded))
+      if (map.branchTip !== 'answer' || map.messages[0]?.providerId !== 'answer')
+        throw new Error('Missing provider identity in Markdown')
+    }
+  }
+  // The same profile must reuse the receipt just written by history apply.
+  const range = options.getByLabel('ChatGPT activity window (days, including today)')
+  if ((await range.inputValue()) !== '3') throw new Error('Missing default date range')
+  await range.selectOption('5')
+  if (await options.getByRole('button', { name: 'Trigger Run Now' }).isEnabled())
+    throw new Error('An empty generic run is still available')
+  for (const changed of [false, true]) {
+    if (changed) version++
+    await fixturePage.reload()
+    const previous = await options.evaluate(
+      async () =>
+        (await chrome.storage.local.get('scheduledExportStatus')).scheduledExportStatus.runId
+    )
+    await options.getByRole('button', { name: 'Export recent ChatGPT chats now' }).click()
+    await waitForRun(previous)
+    const { settings, scheduledExportStatus } = await options.evaluate(async () =>
+      chrome.storage.local.get(['settings', 'scheduledExportStatus'])
+    )
+    const activity = scheduledExportStatus.recentChatGpt
+    if (
+      settings.scheduledExport.enabled ||
+      activity.recentDays !== 5 ||
+      activity.upToDate !== Number(!changed) ||
+      activity.downloaded !== Number(changed) ||
+      details !== (changed ? 4 : 3)
+    )
+      throw new Error('Unexpected manual activity receipt or scope')
+  }
+  console.log('Five-day export reused the saved receipt and downloaded only a changed version.')
+  console.log(
+    'ChatGPT history: preview read only metadata, manual download kept the visible branch.'
+  )
+}
+
 let context
 try {
   // acceptDownloads:false avoids Playwright's allowAndName UUID renaming. The
@@ -33,7 +262,13 @@ try {
     channel: 'chromium',
     headless: true,
     acceptDownloads: false,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--headless=new'],
+    args: [
+      `--disable-extensions-except=${ext}`,
+      `--load-extension=${ext}`,
+      '--headless=new',
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP * ~NOTFOUND'
+    ],
     ignoreDefaultArgs: ['--disable-extensions']
   })
   const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'))
@@ -42,6 +277,7 @@ try {
   await page.goto(`chrome-extension://${extensionId}/options.html`)
   const session = await context.newCDPSession(page)
   await session.send('Browser.setDownloadBehavior', { behavior: 'default', eventsEnabled: true })
+  await checkRecentChatGpt(context, page, worker, destination)
   await worker.evaluate(async () => {
     globalThis.__revision = 'Revision one'
     chrome.tabs.create = async () => ({ id: 876543, status: 'complete' })
@@ -52,8 +288,11 @@ try {
       if (message.type === 'FETCH_ALL_CONVERSATIONS')
         return {
           data: [
+            // A repeat run capped at one must pick the newer activity, not the first row.
+            { id: 'older-listed-first', platform: 'chatgpt', title: 'Older chat', updatedAt: 1000 },
             {
               id: 'repeat-synthetic-full-id',
+              updatedAt: 2000,
               title: 'Synthetic scheduled chat',
               platform: 'chatgpt',
               url: 'https://chatgpt.com/c/repeat-synthetic-full-id'
@@ -171,11 +410,16 @@ try {
   const third = await run('Revision three', false)
   if (third === second || !readFileSync(second, 'utf8').includes('Revision two'))
     throw new Error('Opt-out did not preserve previous file')
+  // The filename uses the worker's local day, which can precede the UTC date.
+  const localDay = await worker.evaluate(() =>
+    new Date('2026-10-22T00:30:00Z').toLocaleDateString('sv-SE')
+  )
   const files = readdirSync(path.dirname(second)).filter(name => name.endsWith('.md'))
   if (
     files.length !== 2 ||
     !path.basename(second).includes('repeat-synthetic-full-id') ||
-    !/2026-10-22T\d{6}[+-]\d{4}/.test(second)
+    !path.basename(second).includes(`-${localDay}T`) ||
+    !/T\d{6}[+-]\d{4}\.md$/.test(second)
   )
     throw new Error('Filename tokens or file count wrong')
   // The worker ships English only; a configured non-English locale must be

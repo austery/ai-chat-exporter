@@ -17,6 +17,7 @@ export function buildExportOptions(
     includeToolTrace: resolved.includeToolTrace,
     includeRawPayload: resolved.includeRawPayload,
     safeShare: resolved.safeShare,
+    ...(resolved.includeMessageMap === true ? { includeMessageMap: true } : {}),
     includeMetadata: resolved.includeMetadata,
     includeCodeBlocks: resolved.includeCodeBlocks,
     includeImages: resolved.includeImages,

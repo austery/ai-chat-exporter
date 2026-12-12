@@ -19,8 +19,6 @@ import { mergeRenderedImageAttachments, preferMoreCompleteConversation } from '.
 import { isProviderRateLimitError } from '../core/provider-rate-limit'
 import {
   isRecentChatGptId,
-  RECENT_CHATGPT_MANUAL_MAX_PAGES,
-  RECENT_CHATGPT_PAGE_SIZE,
   RecentChatGptRestrictionError,
   type RecentChatGptPage
 } from '../core/recent-chatgpt'
@@ -92,14 +90,8 @@ function isParserRequest(message: { type: unknown; data?: unknown }): message is
     )
   }
   if (message.type === 'FETCH_RECENT_CHATGPT_PAGE' && data !== undefined) {
-    if (!data || typeof data !== 'object') return false
-    const offset = (data as { offset?: unknown }).offset
-    return (
-      typeof offset === 'number' &&
-      offset >= 0 &&
-      offset % RECENT_CHATGPT_PAGE_SIZE === 0 &&
-      offset < RECENT_CHATGPT_MANUAL_MAX_PAGES * RECENT_CHATGPT_PAGE_SIZE
-    )
+    const offset = (data as { offset?: unknown })?.offset
+    return typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0
   }
   if (message.type === 'FETCH_RECENT_CHATGPT_DETAIL') {
     return Boolean(
@@ -215,7 +207,7 @@ export function registerParserMessageHandler(config: ParserRuntimeConfig): void 
     detailFailureCache.set(id, { at: Date.now(), response })
   }
 
-  chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse: SendResponse) => {
+  chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: SendResponse) => {
     if (!raw || typeof raw !== 'object') return
     const candidate = raw as { type: unknown; data?: unknown }
     if (typeof candidate.type !== 'string' || !REQUEST_TYPES.has(candidate.type)) return
@@ -228,6 +220,7 @@ export function registerParserMessageHandler(config: ParserRuntimeConfig): void 
       message.type === 'FETCH_RECENT_CHATGPT_PAGE' ||
       message.type === 'FETCH_RECENT_CHATGPT_DETAIL'
     ) {
+      if (sender.id !== chrome.runtime.id || sender.tab) return
       const request =
         message.type === 'FETCH_RECENT_CHATGPT_PAGE'
           ? parser.fetchRecentChatGptPage?.(message.data?.offset)

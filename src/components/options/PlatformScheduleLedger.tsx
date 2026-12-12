@@ -125,7 +125,7 @@ export function PlatformScheduleLedger({
                     })
                   }
                   description={T(
-                    'Save verified English Markdown versions in AI Chat Exports/ChatGPT Recent.'
+                    'Save verified versions as Markdown in AI Chat Exports/ChatGPT Recent.'
                   )}
                 />
               )}
@@ -134,7 +134,7 @@ export function PlatformScheduleLedger({
                 <>
                   <p className="platform-hint">
                     {T(
-                      'Each scheduled check looks at one page for today and yesterday in Toronto. Chats can age out before the next check. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.'
+                      'Each scheduled check reads one page for today and yesterday in your local time. A weekly schedule can miss several days. Turning this off pauses the ChatGPT schedule.'
                     )}
                   </p>
                   <div className="platform-row-controls">
@@ -223,35 +223,38 @@ export function PlatformScheduleLedger({
                     </label>
                   </div>
 
-                  {recentStatus && recentStatus.partialCoverage !== undefined && (
-                    <div className="platform-hint" role="status">
-                      {recentStatus.partialCoverage && (
-                        <p>{T('The scan may not cover the full activity window.')}</p>
-                      )}
-                      {recentStatus.stoppedAfterConsecutiveFailures && (
+                  {recentStatus &&
+                    !recentStatus.mode &&
+                    !recentStatus.recentDays &&
+                    recentStatus.partialCoverage !== undefined && (
+                      <div className="platform-hint" role="status">
+                        {recentStatus.partialCoverage && (
+                          <p>{T('The first list page may not cover the full activity window.')}</p>
+                        )}
+                        {recentStatus.stoppedAfterConsecutiveFailures && (
+                          <p>
+                            {t(
+                              'Stopped after {0} failed attempts in a row.',
+                              locale,
+                              RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT
+                            )}
+                          </p>
+                        )}
                         <p>
                           {t(
-                            'Stopped after {0} failed attempts in a row.',
+                            '{0} not attempted on this page, {1} with no known saved version, {2} already up to date.',
                             locale,
-                            RECENT_CHATGPT_CONSECUTIVE_FAILURE_LIMIT
+                            recentStatus.pending,
+                            recentStatus.unknownVersions,
+                            recentStatus.upToDate
                           )}
                         </p>
-                      )}
-                      <p>
-                        {t(
-                          '{0} not attempted, {1} with no known saved version, {2} already up to date.',
-                          locale,
-                          recentStatus.pending,
-                          recentStatus.unknownVersions,
-                          recentStatus.upToDate
-                        )}
-                      </p>
-                    </div>
-                  )}
+                      </div>
+                    )}
                   {!!retryAfterUntil && retryAfterUntil > Date.now() && (
                     <p className="platform-hint" role="status">
                       {t(
-                        'Provider requested a wait until {0}.',
+                        'ChatGPT checks are paused until {0} after a provider restriction.',
                         locale,
                         nextRunFormatter.format(retryAfterUntil)
                       )}
